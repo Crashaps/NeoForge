@@ -135,6 +135,7 @@ public final class HordeLobbyNetworkTest {
             HordeLobby.prepareStart(lobby);
             for (int i = 0; i < 3; i++) { lobby.getSlot(i).setIsReady(true); }
             final AtomicReference<forge.game.Game> live = new AtomicReference<>();
+            final AtomicReference<forge.game.Game> finishRound = new AtomicReference<>();
             final java.util.concurrent.atomic.AtomicInteger firstPlayer = new java.util.concurrent.atomic.AtomicInteger(-1);
             final java.util.concurrent.atomic.AtomicInteger openingWaves = new java.util.concurrent.atomic.AtomicInteger(-1);
             final java.util.concurrent.atomic.AtomicInteger openingLibrary = new java.util.concurrent.atomic.AtomicInteger(-1);
@@ -153,6 +154,10 @@ public final class HordeLobbyNetworkTest {
                         }
                         @com.google.common.eventbus.Subscribe public void dice(final forge.game.event.GameEventRollDice event) {
                             firstDie.compareAndSet(-1, event.sides());
+                        }
+                        @com.google.common.eventbus.Subscribe public void priority(final forge.game.event.GameEventPlayerPriority event) {
+                            // The fixture thread requests the end and the match thread performs it.
+                            if (finishRound.compareAndSet(game, null)) { horde.concede(); }
                         }
                     });
                 });
@@ -180,7 +185,7 @@ public final class HordeLobbyNetworkTest {
             check("real turns reach first D4 wave after preparation", controller.rules().isActive() && firstDie.get() == 4);
             await(() -> sawTokens.contains("Survivor1") && sawTokens.contains("Survivor2"), 30);
             check("both remote clients receive live Horde token CardViews", sawTokens.size() == 2);
-            game.getAction().invoke(() -> { horde.concede(); game.getAction().checkStateEffects(true); });
+            finishRound.set(game);
             await(() -> !lobby.isMatchActive() && lobby.getHostedMatch() == null, 30);
             check("first match closes through normal lobby callback", true);
             check("same authenticated guests remain connected", lobby.getSlot(1).getType() == LobbySlotType.REMOTE
@@ -212,7 +217,7 @@ public final class HordeLobbyNetworkTest {
             check("rematch uses selected 200 cards and restarts at D4", openingLibrary.get() == 200 && firstDie.get() == 4);
             await(() -> sawTokens.contains("Survivor1") && sawTokens.contains("Survivor2"), 30);
             check("both retained guests receive rematch Horde tokens", sawTokens.size() == 2);
-            second.getAction().invoke(() -> { secondHorde.concede(); second.getAction().checkStateEffects(true); });
+            finishRound.set(second);
             await(() -> !lobby.isMatchActive() && lobby.getHostedMatch() == null, 30);
             System.out.println("PASS HordeLobbyNetworkTest: authenticated two-process guests, stale ACK, LIFE and DECK, two real Commander games, fresh D4 openings, token and deck health deltas");
         } finally {
