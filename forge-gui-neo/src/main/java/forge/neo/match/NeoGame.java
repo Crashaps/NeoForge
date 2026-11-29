@@ -438,7 +438,8 @@ public final class NeoGame {
             final Deck aiDeck = deckForOpponent(opponentDecks, i, deck);
             final RegisteredPlayer ai = seating == null ? format.register(aiDeck, seats)
                     : seating.opponent(i, aiDeck, seats);
-            if (mode == NeoMatchUI.Mode.HUMAN && forge.neo.look.RivalSetup.isPerRival(aiProfile)
+            final forge.LobbyPlayer passing = seating == null ? null : seating.player(i, aiProfile);
+            if (passing == null && mode == NeoMatchUI.Mode.HUMAN && forge.neo.look.RivalSetup.isPerRival(aiProfile)
                     && forge.neo.look.RivalSetup.isHuman(i)) {
                 ai.setPlayer(forge.neo.look.NeoPlayers.hotSeat(i));
                 hotSeats.add(ai);
@@ -447,7 +448,6 @@ public final class NeoGame {
             }
             // El perfil vacio significa "el que tenga puesto Forge": es lo que
             // hace la sobrecarga corta, asi que no hay que tratar el null aparte.
-            final forge.LobbyPlayer passing = seating == null ? null : seating.player(i, aiProfile);
             // El nombre de Personalizar → Rivales (el suyo, al azar o el de su
             // comandante) solo si juegas tu: una partida observada del torneo
             // reconoce al ganador por el nombre guardado (NeoAppTournament).
@@ -469,6 +469,10 @@ public final class NeoGame {
         }
 
         match.setOnMatchOver(over::countDown);
+
+        if (players.stream().anyMatch(p -> forge.neo.horde.HordeMode.isHordePlayer(p.getPlayer()))) {
+            forge.neo.horde.HordeMode.disableRecordingForMatch();
+        }
 
         // El blindaje de la IA va SIEMPRE, no solo cuando hay algo mas que
         // hacer al empezar. Aqui el match se construye a mano (no sale de

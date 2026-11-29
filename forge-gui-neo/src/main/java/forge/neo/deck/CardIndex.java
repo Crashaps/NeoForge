@@ -89,12 +89,9 @@ final class CardIndex {
      */
     private static PaperCard[] withoutOurCustomCards(final Collection<PaperCard> source) {
         final Set<String> ours = AscentRelics.allCardNames();
-        if (ours.isEmpty()) {
-            return source.toArray(new PaperCard[0]);
-        }
         final List<PaperCard> out = new ArrayList<>(source.size());
         for (final PaperCard c : source) {
-            if (!ours.contains(c.getName())) {
+            if (!ours.contains(c.getName()) && !forge.neo.horde.HordeMode.isCustomCard(c.getName())) {
                 out.add(c);
             }
         }

@@ -111,6 +111,7 @@ public final class NeoLobby {
 
         final FServerManager server = FServerManager.getInstance();
         final ServerGameLobby lobby = new ServerGameLobby();
+        bindHostingLobby(lobby);
         server.startServer(port());
         server.setLobby(lobby);
         System.out.printf(Locale.ROOT, "[lobby] hospedando en %s:%d%n", localAddress(), port());
@@ -128,6 +129,10 @@ public final class NeoLobby {
      * lo de ahora, {@code HostingServer.isHosting()}, es estatico.)
      */
     private static volatile boolean hostingLobby;
+    private static volatile GameLobby hostedLobby;
+
+    /** Identity guard: a delayed leave from an old screen must not stop a newer host. */
+    public static synchronized void bindHostingLobby(final GameLobby lobby) { hostedLobby = lobby; }
 
     /** Lo llaman los dos caminos que hospedan: este y {@code NeoOnline.host}. */
     public static void markHosting() {
@@ -140,7 +145,14 @@ public final class NeoLobby {
     }
 
     /** Cierra el servidor. Idempotente: se puede llamar sin estar hospedando. */
-    public static void stopHosting() {
+    public static synchronized void stopHosting(final GameLobby expected) {
+        if (expected != hostedLobby) { return; }
+        stopHosting();
+    }
+
+    public static synchronized void stopHosting() {
+        HordeLobby.clear();
+        hostedLobby = null;
         hostingLobby = false;
         // HostingServer y no FServerManager.isHosting(), que Forge quito el
         // 10-10-2026 (#12181, "Fix netplay host bugs"). Ademas es estatico y
@@ -350,6 +362,7 @@ public final class NeoLobby {
      * {@code Constructed}.
      */
     public static void setFormat(final GameLobby lobby, final NeoFormat format) {
+        if (HordeLobby.enabled(lobby) && !forge.neo.horde.HordeMode.appliesTo(format)) { HordeLobby.configure(lobby, null); }
         // Archenemy es una variante MAS (va encima del modo), y clearVariants se
         // la lleva: se apunta antes y se vuelve a poner si el modo nuevo la admite.
         final Archenemy keep = archenemyOf(lobby);
@@ -957,6 +970,7 @@ public final class NeoLobby {
      * se quitan IAs y huecos libres, y solo si ningun invitado viene detras.
      */
     public static boolean mayRemoveSeat(final GameLobby lobby, final int index) {
+        if (HordeLobby.enabled(lobby)) { return false; }
         if (!lobby.mayRemove(index)) {
             return false;
         }

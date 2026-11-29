@@ -911,7 +911,8 @@ public class TableBinder {
         bar.setDetails(detailsOf(p));
         bar.setPlayerName(PlayerName.of(p));
         bar.setCommanderNames(commanderNames(p));
-        bar.setLife(p.getLife());
+        final boolean deckHealth = forge.neo.horde.HordeMode.usesDeckHealth(p);
+        bar.setHealth(deckHealth ? p.getZoneSize(ZoneType.Library) : p.getLife(), deckHealth);
         // En Two-Headed Giant el turno es del equipo: se encienden los dos.
         bar.setActiveTurn(p.sharesTeamWith(gv.getPlayerTurn()));
         // Por equipos, el de tu lado se sienta arriba como un rival mas: la

@@ -1513,6 +1513,38 @@ public final class NeoSettings {
         set(key, String.valueOf(value));
     }
 
+    /** Local Zombie Apocalypse setup; the horde health defaults to its deck. */
+    public static final String HORDE_ENABLED = "horde.enabled";
+    public static final String HORDE_HEALTH = "horde.health";
+    private static final String HORDE_DECK_SIZE = "horde.deckSize.";
+
+    public static boolean hordeEnabled() {
+        return getBool(HORDE_ENABLED, false);
+    }
+
+    /** Keep the saved preference, but never enable the scenario in another format. */
+    public static boolean hordeEnabled(final forge.neo.match.NeoFormat format) {
+        return hordeEnabled() && forge.neo.horde.HordeMode.appliesTo(format);
+    }
+
+    public static forge.neo.horde.HordeMode.Health hordeHealth() {
+        return "LIFE".equals(get(HORDE_HEALTH, "DECK"))
+                ? forge.neo.horde.HordeMode.Health.LIFE : forge.neo.horde.HordeMode.Health.DECK;
+    }
+
+    public static forge.neo.horde.HordeMode.Setup hordeSetup() {
+        final var health = hordeHealth();
+        final int fallback = forge.neo.horde.HordeMode.defaultDeckSize(health);
+        final int saved = getInt(HORDE_DECK_SIZE + health.name(), fallback);
+        final int size = forge.neo.horde.HordeMode.DECK_SIZES.contains(saved) ? saved : fallback;
+        return new forge.neo.horde.HordeMode.Setup(health, size);
+    }
+
+    public static void setHordeDeckSize(final int size) {
+        final var setup = new forge.neo.horde.HordeMode.Setup(hordeHealth(), size);
+        set(HORDE_DECK_SIZE + setup.health().name(), Integer.toString(setup.deckSize()));
+    }
+
     /**
      * Cuantos rivales se eligieron la ultima vez EN ESTE FORMATO, o los de
      * fabrica del formato (Estandar 1, Commander 3...) si nunca se toco.

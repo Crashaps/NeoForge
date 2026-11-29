@@ -158,6 +158,9 @@ public final class SafeAi {
         }
         int n = 0;
         for (final Player p : game.getPlayers()) {
+            if (p.getController() instanceof forge.neo.horde.HordeController) {
+                continue;
+            }
             if (!(p.getController() instanceof PlayerControllerAi) || p.getController() instanceof Guarded) {
                 continue;
             }

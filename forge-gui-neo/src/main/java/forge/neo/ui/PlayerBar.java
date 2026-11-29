@@ -37,6 +37,8 @@ public class PlayerBar extends HBox {
      */
     private final Label commanderName = new Label();
     private final Label life = new Label("40");
+    private final Label lifeCaption = new Label(NeoText.get("bar.life"));
+    private boolean deckHealth;
     private final Label hand = new Label();
     private final Label library = new Label();
     private final Label graveyard = new Label();
@@ -242,7 +244,6 @@ public class PlayerBar extends HBox {
 
 
         life.getStyleClass().add("life");
-        final Label lifeCaption = new Label(NeoText.get("bar.life"));
         lifeCaption.getStyleClass().add("caption");
         final VBox lifeBox = new VBox(-4, life, lifeCaption);
         lifeBox.setAlignment(Pos.CENTER);
@@ -839,6 +840,18 @@ public class PlayerBar extends HBox {
      * si estabas mirando otra parte de la mesa, que es justo el caso.
      */
     public void setLife(final int v) {
+        setHealth(v, false);
+    }
+
+    public void setHealth(final int v, final boolean useDeckHealth) {
+        if (deckHealth != useDeckHealth) {
+            deckHealth = useDeckHealth;
+            lastLife = Integer.MIN_VALUE;
+            if (lifeReset != null) { lifeReset.stop(); }
+            life.getStyleClass().removeAll("life-up", "life-down");
+            lifeCaption.setText(NeoText.get(deckHealth ? "horde.health.deck" : "bar.life"));
+            life.setTooltip(deckHealth ? new javafx.scene.control.Tooltip(NeoText.get("horde.health.tip")) : null);
+        }
         final boolean changed = lastLife != Integer.MIN_VALUE && v != lastLife;
         final boolean up = v > lastLife;
         lastLife = v;

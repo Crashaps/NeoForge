@@ -1,0 +1,206 @@
+package forge.neo.net;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import forge.deck.Deck;
+import forge.gamemodes.match.GameLobby;
+import forge.gamemodes.match.LobbySlot;
+import forge.gamemodes.match.LobbySlotType;
+import forge.gamemodes.net.server.ServerGameLobby;
+import forge.neo.horde.HordeMode;
+
+/** Host-authoritative Horde configuration. The locked AI profile travels in GameLobbyData. */
+public final class HordeLobby {
+    public static final String RULES = HordeMode.RULES_VERSION;
+    private static final String PROFILE = "neoforge-horde:";
+    private static final String ACK = "[neoforge-horde-ack:";
+    private static final Map<GameLobby, State> STATES = new java.util.WeakHashMap<>();
+    private static volatile GameLobby hosting;
+
+    private static final class State {
+        final HordeMode.Setup setup;
+        String roster;
+        String config;
+        final Map<Integer, String> acknowledgements = new HashMap<>();
+        State(final HordeMode.Setup setup) { this.setup = setup; }
+    }
+
+    private HordeLobby() { }
+
+    public static boolean enabled(final GameLobby lobby) {
+        return profile(lobby) != null;
+    }
+
+    private static String profile(final GameLobby lobby) {
+        if (lobby == null || lobby.getNumberOfSlots() != 4) { return null; }
+        final LobbySlot slot = lobby.getSlot(3);
+        if (slot == null || slot.getType() != LobbySlotType.AI) { return null; }
+        final String profile = slot.getAiProfile();
+        return profile != null && profile.startsWith(PROFILE) ? profile : null;
+    }
+
+    public static HordeMode.Setup setup(final GameLobby lobby) {
+        return parseSetup(profile(lobby));
+    }
+
+    private static HordeMode.Setup parseSetup(final String profile) {
+        if (profile == null) { return null; }
+        final String[] parts = profile.substring(PROFILE.length()).split(":", -1);
+        if (parts.length != 4 || !RULES.equals(parts[3])) { return null; }
+        try { return new HordeMode.Setup(HordeMode.Health.valueOf(parts[0]), Integer.parseInt(parts[1])); }
+        catch (final IllegalArgumentException e) { return null; }
+    }
+
+    public static synchronized void configure(final GameLobby lobby, final HordeMode.Setup setup) {
+        if (!(lobby instanceof ServerGameLobby) || lobby.isMatchActive()) {
+            throw new IllegalStateException("Only the idle host can configure Zombie Apocalypse");
+        }
+        final State current = STATES.get(lobby);
+        if (setup == null && !enabled(lobby) && current == null) { return; }
+        if (current != null && current.setup.equals(setup) && setup.equals(setup(lobby))) { return; }
+        // Never shift a connected guest's transport index.
+        for (int i = 3; i < lobby.getNumberOfSlots(); i++) {
+            final LobbySlotType type = lobby.getSlot(i).getType();
+            if (type == LobbySlotType.REMOTE || type == LobbySlotType.LOCAL) {
+                throw new IllegalStateException("Zombie Apocalypse needs three survivor seats; a guest occupies seat " + (i + 1));
+            }
+        }
+        if (setup != null && (!HordeMode.appliesTo(NeoLobby.formatOf(lobby)) || NeoNetEvent.isLimited(lobby))) {
+            throw new IllegalStateException("Choose Commander or Constructed first");
+        }
+        STATES.remove(lobby);
+        if (setup == null) {
+            if (enabled(lobby)) {
+                lobby.getSlot(3).setAiProfile(null);
+                lobby.getSlot(3).setName(NeoLobby.freeAiName(lobby));
+                lobby.getSlot(3).setDeck(null);
+                for (int i = 0; i < 4; i++) {
+                    lobby.getSlot(i).setTeam(i);
+                    lobby.getSlot(i).setIsReady(false);
+                }
+            }
+            if (hosting == lobby) { hosting = null; }
+            lobby.setData(lobby.getData());
+            return;
+        }
+        NeoLobby.setArchenemy(lobby, NeoLobby.Archenemy.OFF);
+        NeoLobby.setPlanechase(lobby, false);
+        lobby.removeVariant(forge.game.GameType.TwoHeadedGiant);
+        while (lobby.getNumberOfSlots() > 4) { NeoLobby.removeSeat(lobby, lobby.getNumberOfSlots() - 1); }
+        while (lobby.getNumberOfSlots() < 4) { lobby.addSlot(); }
+        final LobbySlot horde = lobby.getSlot(3);
+        horde.setType(LobbySlotType.AI);
+        horde.setName("Zombie Horde");
+        horde.setAiProfile(PROFILE + setup.health().name() + ":pending");
+        horde.setDeck(null);
+        for (int i = 0; i < 4; i++) {
+            lobby.getSlot(i).setTeam(i == 3 ? 1 : 0);
+            lobby.getSlot(i).setIsArchenemy(false);
+            lobby.getSlot(i).setIsReady(false);
+        }
+        STATES.put(lobby, new State(setup));
+        hosting = lobby;
+        sync(lobby);
+    }
+
+    private static String roster(final GameLobby lobby) {
+        final StringBuilder out = new StringBuilder(NeoLobby.formatOf(lobby).name())
+                .append(NeoLobby.variants(lobby));
+        for (int i = 0; i < 3; i++) {
+            final LobbySlot slot = lobby.getSlot(i);
+            out.append('|').append(slot.getType()).append(':').append(slot.getName());
+        }
+        return out.toString();
+    }
+
+    /** Refresh the nonce whenever the format or authenticated seat roster changes. */
+    public static synchronized void sync(final GameLobby lobby) {
+        final State state = STATES.get(lobby);
+        if (state == null || lobby.isMatchActive() || lobby.getNumberOfSlots() != 4) { return; }
+        final String roster = roster(lobby);
+        if (!roster.equals(state.roster)) {
+            state.roster = roster;
+            state.config = PROFILE + state.setup.health().name() + ":" + state.setup.deckSize()
+                    + ":" + UUID.randomUUID() + ":" + RULES;
+            state.acknowledgements.clear();
+            lobby.getSlot(3).setAiProfile(state.config);
+            lobby.setData(lobby.getData());
+        }
+    }
+
+    public static String acknowledgement(final GameLobby lobby) {
+        final String profile = profile(lobby);
+        return parseSetup(profile) == null ? null : ACK + profile + "]";
+    }
+
+    /** source is supplied by Forge's authenticated MessageHandler, never the packet author. */
+    public static synchronized boolean receive(final GameLobby lobby, final String source, final String message) {
+        if (message == null || !message.startsWith(ACK)) { return false; }
+        sync(lobby);
+        final State state = STATES.get(lobby);
+        if (state != null && (ACK + state.config + "]").equals(message)) {
+            for (int i = 0; i < 3; i++) {
+                final LobbySlot slot = lobby.getSlot(i);
+                if (slot.getType() == LobbySlotType.REMOTE && java.util.Objects.equals(source, slot.getName())) {
+                    state.acknowledgements.put(i, state.config);
+                }
+            }
+        }
+        return true;
+    }
+
+    public static synchronized String launchProblem(final GameLobby lobby) {
+        if (!enabled(lobby)) {
+            return STATES.containsKey(lobby) ? "Zombie Apocalypse requires a locked fourth Horde seat" : null;
+        }
+        sync(lobby);
+        final State state = STATES.get(lobby);
+        if (state == null) { return "Zombie Apocalypse must be configured by this host"; }
+        if (!state.config.equals(lobby.getSlot(3).getAiProfile())) { return "Zombie Apocalypse configuration has changed"; }
+        for (final forge.game.GameType variant : NeoLobby.variants(lobby)) {
+            if (variant != forge.game.GameType.Commander && variant != forge.game.GameType.Constructed) {
+                return "Zombie Apocalypse requires separate survivor turns without other variants";
+            }
+        }
+        if (NeoLobby.archenemyOf(lobby) != NeoLobby.Archenemy.OFF || NeoLobby.planechaseOn(lobby)
+                || NeoNetEvent.isLimited(lobby) || !HordeMode.appliesTo(NeoLobby.formatOf(lobby))) {
+            return "Zombie Apocalypse requires Commander or Constructed without other variants";
+        }
+        for (int i = 0; i < 3; i++) {
+            final LobbySlot slot = lobby.getSlot(i);
+            if (slot.getType() == LobbySlotType.OPEN) { return "Zombie Apocalypse requires exactly three survivors"; }
+            if (slot.getType() == LobbySlotType.REMOTE && !state.config.equals(state.acknowledgements.get(i))) {
+                return "Waiting for Zombie Apocalypse rules acknowledgement from " + slot.getName();
+            }
+        }
+        return null;
+    }
+
+    /** Legal transport scaffold only: the actual Horde deck is installed after lobby legality checks. */
+    public static void prepareStart(final GameLobby lobby) {
+        final String problem = launchProblem(lobby);
+        if (problem != null) { throw new IllegalStateException(problem); }
+        if (!enabled(lobby)) { return; }
+        Deck scaffold = null;
+        for (int i = 0; i < 3 && scaffold == null; i++) { scaffold = lobby.getSlot(i).getDeck(); }
+        if (scaffold == null) { throw new IllegalStateException("Choose survivor decks first"); }
+        lobby.getSlot(3).setDeck((Deck) scaffold.copyTo("Zombie Horde (lobby validation)"));
+    }
+
+    static synchronized HordeMode.Setup matchSetup() {
+        final GameLobby lobby = hosting;
+        if (lobby == null) { return null; }
+        final String problem = launchProblem(lobby);
+        if (problem != null) { throw new IllegalStateException(problem); }
+        return setup(lobby);
+    }
+
+    public static synchronized void clear() { STATES.clear(); hosting = null; }
+
+    public static synchronized void clear(final GameLobby lobby) {
+        STATES.remove(lobby);
+        if (hosting == lobby) { hosting = null; }
+    }
+}

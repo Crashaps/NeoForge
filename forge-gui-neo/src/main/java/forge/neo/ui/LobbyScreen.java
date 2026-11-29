@@ -226,7 +226,7 @@ public class LobbyScreen extends BorderPane
         // cada fila de mas aprieta los asientos.
         final HBox variants = new HBox(36, archenemyRow(), planechaseRow());
         variants.setAlignment(Pos.TOP_LEFT);
-        final VBox box = new VBox(10, words, formatRow(), variants, eventRow());
+        final VBox box = new VBox(10, words, formatRow(), hordeRow(), variants, eventRow());
         if (host) {
             box.getChildren().add(addressRow());
         }
@@ -281,6 +281,67 @@ public class LobbyScreen extends BorderPane
         formatName.setVisible(false);
         formatName.setManaged(false);
         return new VBox(6, caption, formatName, picks, formatNote);
+    }
+
+    private Region hordeRow() {
+        final HBox row = new HBox(8, new Label(NeoText.get("horde.title")));
+        row.setAlignment(Pos.CENTER_LEFT);
+        final Button off = new Button(NeoText.get("horde.off"));
+        final Button deck = new Button(NeoText.get("horde.health.deck"));
+        final Button life = new Button(NeoText.get("horde.health.life"));
+        final var size = new javafx.scene.control.ComboBox<Integer>();
+        size.getItems().setAll(forge.neo.horde.HordeMode.DECK_SIZES);
+        final Label sizeCaption = new Label(NeoText.get("horde.deckSize"));
+        sizeCaption.setLabelFor(size);
+        off.setOnAction(e -> chooseHorde(null));
+        deck.setOnAction(e -> chooseHordeHealth(forge.neo.horde.HordeMode.Health.DECK));
+        life.setOnAction(e -> chooseHordeHealth(forge.neo.horde.HordeMode.Health.LIFE));
+        size.setOnAction(e -> {
+            final var setup = forge.neo.net.HordeLobby.setup(lobby);
+            if (setup != null && size.getValue() != null && size.getValue() != setup.deckSize()) {
+                chooseHorde(new forge.neo.horde.HordeMode.Setup(setup.health(), size.getValue()));
+            }
+        });
+        if (host) { row.getChildren().addAll(off, deck, life, sizeCaption, size); }
+        final Label selected = new Label();
+        selected.setWrapText(true);
+        row.getChildren().add(selected);
+        hordeRefresh = () -> {
+            final GameLobby l = lobby;
+            final var setup = forge.neo.net.HordeLobby.setup(l);
+            final var health = setup == null ? null : setup.health();
+            final boolean allowed = l != null && !l.isMatchActive()
+                    && !forge.neo.net.NeoNetEvent.isLimited(l) && forge.neo.horde.HordeMode.appliesTo(format);
+            off.setDisable(!allowed); deck.setDisable(!allowed); life.setDisable(!allowed);
+            size.setDisable(!allowed || setup == null);
+            size.setValue(setup == null ? null : setup.deckSize());
+            off.pseudoClassStateChanged(SELECTED, health == null);
+            deck.pseudoClassStateChanged(SELECTED, health == forge.neo.horde.HordeMode.Health.DECK);
+            life.pseudoClassStateChanged(SELECTED, health == forge.neo.horde.HordeMode.Health.LIFE);
+            selected.setText(setup == null
+                    ? (forge.neo.net.HordeLobby.enabled(l) ? NeoText.get("horde.lobby.update") : "")
+                    : NeoText.get("horde.lobby.rules") + " · "
+                    + NeoText.get(health == forge.neo.horde.HordeMode.Health.DECK ? "horde.health.deck" : "horde.health.life")
+                    + " · " + NeoText.get("horde.cardCount", setup.deckSize()));
+        };
+        return row;
+    }
+
+    private Runnable hordeRefresh;
+
+    private void chooseHordeHealth(final forge.neo.horde.HordeMode.Health health) {
+        final var current = forge.neo.net.HordeLobby.setup(lobby);
+        if (current == null || current.health() != health) {
+            chooseHorde(new forge.neo.horde.HordeMode.Setup(health, forge.neo.horde.HordeMode.defaultDeckSize(health)));
+        }
+    }
+
+    private void chooseHorde(final forge.neo.horde.HordeMode.Setup setup) {
+        if (!host || lobby == null) { return; }
+        try {
+            forge.neo.net.HordeLobby.configure(lobby, setup);
+            refresh();
+        } catch (final IllegalStateException e) { setNotice(e.getMessage()); }
     }
 
     /**
@@ -370,7 +431,8 @@ public class LobbyScreen extends BorderPane
     /** Pone al dia la fila de Planechase. Hilo de JavaFX. Como {@link #showArchenemy}. */
     private void showPlanechase(final GameLobby l) {
         final boolean on = NeoLobby.planechaseOn(l);
-        final boolean allowed = !forge.neo.net.NeoNetEvent.isLimited(l) && NeoLobby.planechaseAllowed(format);
+        final boolean allowed = !forge.neo.net.HordeLobby.enabled(l)
+                && !forge.neo.net.NeoNetEvent.isLimited(l) && NeoLobby.planechaseAllowed(format);
         final boolean show = allowed && (host || on);
         planechaseBox.setVisible(show);
         planechaseBox.setManaged(show);
@@ -413,7 +475,8 @@ public class LobbyScreen extends BorderPane
      */
     private void showArchenemy(final GameLobby l) {
         final NeoLobby.Archenemy mode = NeoLobby.archenemyOf(l);
-        final boolean allowed = !forge.neo.net.NeoNetEvent.isLimited(l) && NeoLobby.archenemyAllowed(format);
+        final boolean allowed = !forge.neo.net.HordeLobby.enabled(l)
+                && !forge.neo.net.NeoNetEvent.isLimited(l) && NeoLobby.archenemyAllowed(format);
         final boolean show = allowed && (host || mode != NeoLobby.Archenemy.OFF);
         archenemyBox.setVisible(show);
         archenemyBox.setManaged(show);
@@ -635,7 +698,7 @@ public class LobbyScreen extends BorderPane
                 && view.getPhase() != forge.gamemodes.net.EventPhase.LOBBY_GATHER;
         // Montar otro con uno a medias seria tirar el que esta corriendo sin
         // decirlo; y con la partida en marcha no hay nada que montar.
-        setUpEvent.setDisable(failed || running || l.isMatchActive());
+        setUpEvent.setDisable(failed || running || l.isMatchActive() || forge.neo.net.HordeLobby.enabled(l));
         startEvent.setVisible(view != null && !running);
         startEvent.setManaged(view != null && !running);
         startEvent.setText(NeoText.get(
@@ -692,6 +755,7 @@ public class LobbyScreen extends BorderPane
      */
     private void openEventWizard() {
         final GameLobby l = lobby;
+        if (forge.neo.net.HordeLobby.enabled(l)) { return; }
         if (!(l instanceof forge.gamemodes.net.server.ServerGameLobby server)) {
             return;
         }
@@ -1453,11 +1517,19 @@ public class LobbyScreen extends BorderPane
         row.getStyleClass().add("mode-tile");
         row.setPadding(new Insets(10, 14, 10, 14));
 
+        if (forge.neo.net.HordeLobby.enabled(l) && index == 3) {
+            who.setText(NeoText.get("horde.title"));
+            kind.setText(NeoText.get("horde.lobby.locked"));
+            return row;
+        }
+
         if (!open) {
             row.getChildren().add(deckCell(l, index, slot));
             // Con uno contra todos los equipos los pone el motor (el
             // archienemigo en uno, los demas en otro): en su sitio, quien lo es.
-            row.getChildren().add(NeoLobby.archenemyOf(l) == NeoLobby.Archenemy.ONE
+            row.getChildren().add(forge.neo.net.HordeLobby.enabled(l)
+                    ? new Label(NeoText.get("horde.lobby.survivor"))
+                    : NeoLobby.archenemyOf(l) == NeoLobby.Archenemy.ONE
                     && !forge.neo.net.NeoNetEvent.isLimited(l)
                     ? archenemyCell(l, index, slot) : teamCell(l, index, slot));
 
@@ -1930,7 +2002,7 @@ public class LobbyScreen extends BorderPane
 
     private void addSeat(final LobbySlotType type) {
         final GameLobby l = lobby;
-        if (l == null || l.getNumberOfSlots() >= NeoLobby.MAX_SEATS) {
+        if (l == null || forge.neo.net.HordeLobby.enabled(l) || l.getNumberOfSlots() >= NeoLobby.MAX_SEATS) {
             return;
         }
         l.addSlot();
@@ -1982,7 +2054,7 @@ public class LobbyScreen extends BorderPane
         // Aqui, en el hilo de interfaz y antes del hilo de fondo: en el
         // anfitrion el cambio se aplica al instante (FServerManager.updateSlot)
         // y startGame ya lee el mazo nuevo.
-        rerollAiSeats(l);
+        if (!forge.neo.net.HordeLobby.enabled(l)) { rerollAiSeats(l); }
         final Thread t = new Thread(() -> {
             // Las DOS mitades van dentro del try, y eso no es celo: el fallo
             // real que hubo jugando (una IA sin nombre) no revienta en
@@ -2003,6 +2075,7 @@ public class LobbyScreen extends BorderPane
                 if (planes > 0) {
                     System.out.println("[lobby] mazo planar al azar para " + planes + " jugador(es)");
                 }
+                forge.neo.net.HordeLobby.prepareStart(l);
                 final Runnable go = l.startGame();
                 if (go == null) {
                     // startGame() ya ha dicho por que con su propio aviso.
@@ -2055,6 +2128,7 @@ public class LobbyScreen extends BorderPane
     @Override
     public void update(final boolean fullUpdate) {
         final GameLobby l = lobby;
+        if (online != null) { online.lobbyUpdated(); }
         if (l != null && host) {
             // En el anfitrion esto corre ANTES de que el servidor reparta el
             // estado (NetConnectUtil avisa primero a la pantalla), asi que lo
@@ -2123,6 +2197,7 @@ public class LobbyScreen extends BorderPane
             // cambiado el modo" nada mas entrar, y no ha cambiado nada.
             first = l.getNumberOfSlots() == 0;
             showFormat(l);
+            if (hordeRefresh != null) { hordeRefresh.run(); }
             showArchenemy(l);
             showPlanechase(l);
             showEvent(l);
@@ -2136,6 +2211,7 @@ public class LobbyScreen extends BorderPane
                 startButton.setDisable(failed || l.isMatchActive()
                         || l.findFirstUnreadySlot() != null
                         || someoneWithoutDeck(l)
+                        || forge.neo.net.HordeLobby.launchProblem(l) != null
                         || NeoLobby.activeSlots(l).size() < NeoLobby.MIN_SEATS);
             }
             if (l.isMatchActive() && started.compareAndSet(false, true)) {
@@ -2158,6 +2234,7 @@ public class LobbyScreen extends BorderPane
             return false;
         }
         for (final LobbySlot s : NeoLobby.activeSlots(l)) {
+            if (forge.neo.net.HordeLobby.enabled(l) && s == l.getSlot(3)) { continue; }
             if (s.getDeck() == null) {
                 return true;
             }
@@ -2184,6 +2261,8 @@ public class LobbyScreen extends BorderPane
         if (l.isMatchActive()) {
             return NeoText.get("lobby.matchRunning");
         }
+        final String hordeProblem = host ? forge.neo.net.HordeLobby.launchProblem(l) : null;
+        if (hordeProblem != null) { return hordeProblem; }
         final int seated = NeoLobby.activeSlots(l).size();
         final LobbySlot unready = l.findFirstUnreadySlot();
         if (seated < NeoLobby.MIN_SEATS) {

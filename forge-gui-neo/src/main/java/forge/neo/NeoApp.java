@@ -5027,9 +5027,9 @@ public class NeoApp extends Application implements SettingsPanel.Host {
                                final String aiProfile, final boolean watch,
                                final List<Deck> opponentDecks, final int[] teams) {
         lastDeck = deck;
-        lastOpponents = opponents;
+        lastOpponents = NeoSettings.hordeEnabled(lastFormat) ? 3 : opponents;
         lastAi = aiProfile;
-        lastWatch = watch;
+        lastWatch = watch && !NeoSettings.hordeEnabled(lastFormat);
         lastOpponentDecks = opponentDecks;
         lastTeams = teams;
         lastPuzzle = null;
@@ -5039,8 +5039,8 @@ public class NeoApp extends Application implements SettingsPanel.Host {
         table = new TableScreen(cardWidth, sideWidth);
         table.getDetailPanel().setTextZoom(NeoSettings.getDouble(NeoSettings.TEXT_ZOOM, 1.15));
         showTable();
-        startLiveGame(deck, opponents,
-                watch ? NeoMatchUI.Mode.OBSERVE : NeoMatchUI.Mode.HUMAN,
+        startLiveGame(deck, lastOpponents,
+                watch && !NeoSettings.hordeEnabled(lastFormat) ? NeoMatchUI.Mode.OBSERVE : NeoMatchUI.Mode.HUMAN,
                 (int) java.util.concurrent.TimeUnit.DAYS.toSeconds(1),
                 // La partida normal: cada rival con la forma de jugar que le
                 // hayas puesto en Personalizar (o la general). Ver RivalSetup.
@@ -5118,6 +5118,9 @@ public class NeoApp extends Application implements SettingsPanel.Host {
      * planos encima.
      */
     private NeoGame.Seating seatingFor(final NeoFormat format, final int opponents) {
+        if (NeoSettings.hordeEnabled(format)) {
+            return forge.neo.horde.HordeMode.seating(format, NeoSettings.hordeSetup());
+        }
         if (forge.neo.match.TwoHeadedGiant.applies(NeoSettings.twoHeadedGiant(),
                 format.getGameType(), opponents)) {
             return forge.neo.match.TwoHeadedGiant.wrap(format, null, true, opponents);
@@ -5136,12 +5139,15 @@ public class NeoApp extends Application implements SettingsPanel.Host {
                                final NeoMatchUI.Mode mode, final int timeout,
                                final boolean verbose, final String aiProfile,
                                final boolean backToHome) {
+        final boolean horde = NeoSettings.hordeEnabled(lastFormat);
+        final int playerOpponents = horde ? 3 : opponents;
+        final NeoMatchUI.Mode gameMode = horde ? NeoMatchUI.Mode.HUMAN : mode;
         final TableBinder liveBinder = new TableBinder(table);
         this.binder = liveBinder;
         // La partida SUELTA jugada por ti: la unica en la que el menu de pausa
         // ofrece el modo desarrollador. Ascenso, Quest, draft, torneo, puzzles y
         // red no pasan por aqui (ver NeoSettings.DEV_MODE).
-        casualBinder = mode == NeoMatchUI.Mode.HUMAN ? liveBinder : null;
+        casualBinder = gameMode == NeoMatchUI.Mode.HUMAN ? liveBinder : null;
         final boolean autoMana = NeoSettings.autoPayMana() || Boolean.getBoolean("neo.autoPay");
         final NeoFormat format = lastFormat;
         table.setPrompt(forge.neo.NeoText.get("app.preparing"));
@@ -5153,7 +5159,8 @@ public class NeoApp extends Application implements SettingsPanel.Host {
             // "Agresividad de la IA contigo": SOLO en una partida libre de
             // Commander jugada por ti (decision del autor, 17-10-2026). Ni Quest,
             // ni Ascenso, ni draft, ni torneo: esos no pasan por aqui.
-            if (format == forge.neo.match.NeoFormat.COMMANDER && mode == NeoMatchUI.Mode.HUMAN) {
+            if (!horde
+                    && format == forge.neo.match.NeoFormat.COMMANDER && gameMode == NeoMatchUI.Mode.HUMAN) {
                 forge.neo.match.FriendlyAttacks.arm(NeoSettings.getInt(
                         forge.neo.match.FriendlyAttacks.SETTING, forge.neo.match.FriendlyAttacks.NORMAL));
             }
@@ -5163,15 +5170,16 @@ public class NeoApp extends Application implements SettingsPanel.Host {
                 // el comportamiento de siempre.
                 // Y lastTeams, los equipos: con cada uno en el suyo NeoTeams devuelve null
                 // y los asientos los monta el formato, como siempre.
-                final NeoGame.Result r = NeoGame.play(deck, opponents, mode, timeout, verbose,
+                final NeoGame.Result r = NeoGame.play(deck, playerOpponents, gameMode, timeout, verbose,
                         // Al mejor de 3 si se eligio en la pantalla de mazos, y
                         // solo jugando tu: mirando a la IA nadie contesta entre
                         // partida y partida.
                         liveBinder, aiProfile, autoMana, format, lastOpponentDecks,
                         // -Dneo.bestOf=3: forzarlo para capturar (sin tocar los ajustes).
-                        mode == NeoMatchUI.Mode.HUMAN ? Integer.getInteger("neo.bestOf", NeoSettings.bestOf(format)) : 1,
+                        !horde && gameMode == NeoMatchUI.Mode.HUMAN
+                                ? Integer.getInteger("neo.bestOf", NeoSettings.bestOf(format)) : 1,
                         // Equipos, Archenemy, Planechase o Two-Headed Giant.
-                        seatingFor(format, opponents));
+                        seatingFor(format, playerOpponents));
                 if (r.exit != null) {
                     exit = r.exit;
                 }

@@ -42,7 +42,11 @@ public class NetHostedMatch extends HostedMatch {
         // el que jugar un Bo3, y a cuatro nadie espera una segunda.
         rules.setGamesPerMatch(1);
         NeoGame.applyNeoRules(rules);
-        startMatch(rules, appliedVariants, players, guis == null ? null : safeGuis(guis), null);
+        final forge.neo.horde.HordeMode.Setup horde = HordeLobby.matchSetup();
+        final List<RegisteredPlayer> seats = horde == null ? players
+                : forge.neo.horde.HordeMode.prepare(players, horde);
+        if (horde != null) { forge.neo.horde.HordeMode.disableRecordingForMatch(); }
+        startMatch(rules, appliedVariants, seats, guis == null ? null : safeGuis(guis), null);
     }
 
     /**

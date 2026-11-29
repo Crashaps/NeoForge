@@ -69,6 +69,8 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
     private final View view;
     private volatile FGameClient client;
     private volatile IRemote remote;
+    private volatile GameLobby lobby;
+    private volatile String hordeAcknowledged;
 
     public NeoOnline(final View view) {
         this.view = view;
@@ -216,10 +218,15 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
     @Override
     public void setGameClient(final IRemote remote) {
         this.remote = remote;
+        lobbyUpdated();
     }
 
     @Override
     public void addMessage(final ChatMessage message) {
+        if (message != null && HordeLobby.receive(lobby, message.getSource(), message.getMessage())) {
+            view.update(false);
+            return;
+        }
         final String build = message == null ? null : NetBuild.parse(message.getMessage());
         if (build != null) {
             // No es una frase para nadie: es la version de alguien.
@@ -235,6 +242,8 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
 
     @Override
     public ILobbyView setLobby(final GameLobby lobby) {
+        this.lobby = lobby;
+        if (lobby instanceof forge.gamemodes.net.server.ServerGameLobby) { NeoLobby.bindHostingLobby(lobby); }
         // Llega en el hilo de fondo. La pantalla ya existe: aqui solo se ata.
         view.bindLobby(lobby);
         return view;
@@ -243,6 +252,7 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
     @Override
     public void setClient(final FGameClient client) {
         this.client = client;
+        lobbyUpdated();
     }
 
     @Override
@@ -260,13 +270,17 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
      * <p>Se puede llamar siempre: si no habia nada abierto no hace nada.
      */
     public void leave() {
+        final GameLobby leavingLobby = lobby;
+        HordeLobby.clear(leavingLobby);
+        hordeAcknowledged = null;
+        lobby = null;
         announced.set(false);
         final FGameClient c = client;
         if (c != null) {
             c.close();
             client = null;
         }
-        NeoLobby.stopHosting();
+        if (leavingLobby instanceof forge.gamemodes.net.server.ServerGameLobby) { NeoLobby.stopHosting(leavingLobby); }
         remote = null;
     }
 
@@ -276,6 +290,21 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
 
     public boolean isGuest() {
         return client != null;
+    }
+
+    /** Called after each state delivery; ACK only the host's replicated locked-seat configuration. */
+    public void lobbyUpdated() {
+        final GameLobby current = lobby;
+        if (current == null) { return; }
+        if (isHost()) {
+            HordeLobby.sync(current);
+        } else if (isGuest()) {
+            final String ack = HordeLobby.acknowledgement(current);
+            if (ack != null && !ack.equals(hordeAcknowledged) && remote != null) {
+                hordeAcknowledged = ack;
+                say(ack);
+            }
+        }
     }
 
     /**

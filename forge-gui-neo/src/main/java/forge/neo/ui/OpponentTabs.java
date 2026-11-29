@@ -109,9 +109,11 @@ public class OpponentTabs extends HBox {
             tab.setGraphic(null);
         }
         final Object hand = tab.getProperties().get(HAND_TIP);
-        final String tip = on
-                ? NeoText.get("tabs.pickable") + (hand == null ? "" : "\n" + hand)
-                : hand == null ? null : hand.toString();
+        final List<String> tips = new java.util.ArrayList<>(3);
+        if (on) { tips.add(NeoText.get("tabs.pickable")); }
+        if (forge.neo.horde.HordeMode.usesDeckHealth(p)) { tips.add(NeoText.get("horde.health.tip")); }
+        if (hand != null) { tips.add(hand.toString()); }
+        final String tip = tips.isEmpty() ? null : String.join("\n", tips);
         if (tip == null) {
             tab.setTooltip(null);
         } else if (tab.getTooltip() == null || !tip.equals(tab.getTooltip().getText())) {
@@ -146,8 +148,11 @@ public class OpponentTabs extends HBox {
 
         for (final PlayerView p : opponents) {
             final boolean ally = forge.neo.match.NeoTeams.isAlly(me, p);
+            final boolean deckHealth = forge.neo.horde.HordeMode.usesDeckHealth(p);
+            final Object health = deckHealth ? NeoText.get("horde.deckHealthCount", p.getZoneSize(ZoneType.Library))
+                    : p.getLife();
             final Label tab = new Label(NeoText.get(ally ? "tabs.ally" : "tabs.opponent",
-                    forge.neo.match.PlayerName.of(p), p.getLife(),
+                    forge.neo.match.PlayerName.of(p), health,
                     p.getZoneSize(ZoneType.Battlefield)));
             tab.getStyleClass().add("opponent-tab");
             tab.pseudoClassStateChanged(ALLY, ally);

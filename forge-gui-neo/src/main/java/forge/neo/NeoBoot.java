@@ -101,6 +101,7 @@ public final class NeoBoot {
         // de carta traducidos antes de leer las cartas. Ver NeoLanguage.
         System.out.println("        language: " + NeoLanguage.currentLabel());
         FModel.initialize(bar, NeoLanguage.hook());
+        forge.neo.horde.HordeMode.install();
         NeoLanguage.restoreEngineValue();
         // Los perfiles de IA que haya traido el jugador, junto a los de Forge
         // (FModel acaba de cargar solo los de res/ai). Sin ninguno, nada.

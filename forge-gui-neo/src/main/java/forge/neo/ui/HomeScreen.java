@@ -302,6 +302,10 @@ et}) y no se tocan.
     private String randomFrom;
     private final Button randomMine = new Button(NeoText.get("home.random.mine"));
     private int opponents;
+    private Region opponentCountChoice;
+    private Region matchChoice;
+    private Region variantsBox;
+    private Button watchButton;
     private String aiProfile;
 
     /**
@@ -371,6 +375,9 @@ et}) y no se tocan.
         this.onDownload = onDownload;
         this.opponents = clamp(
                 NeoSettings.opponents(format), 1, 3);
+        if (NeoSettings.hordeEnabled(format)) {
+            enforceHordeSetup();
+        }
         this.aiProfile = forge.neo.look.AiProfiles.orDefault(NeoSettings.get(NeoSettings.AI_PROFILE, "Default"));
         this.teams = forge.neo.match.NeoTeams.fromSetting(
                 NeoSettings.teams(format), opponents);
@@ -2161,7 +2168,7 @@ et}) y no se tocan.
         // tres rivales el pie era mas ancho que la ventana a 1080p y se comia
         // los dos lados de la pantalla, el boton de Jugar incluido.
         final javafx.scene.layout.FlowPane options = new javafx.scene.layout.FlowPane(30, 8,
-                choice(NeoText.get("home.opponents"), new String[] {"1", "2", "3"},
+                opponentCountChoice = choice(NeoText.get("home.opponents"), new String[] {"1", "2", "3"},
                         String.valueOf(opponents),
                         v -> {
                             opponents = Integer.parseInt(v);
@@ -2180,7 +2187,7 @@ et}) y no se tocan.
                         }),
                 // Al mejor de 1, de 3 o de 5, como el "Games per match" del
                 // lobby de Forge (Discord, 19-10 y 01-11-2026). Se recuerda por formato.
-                choice(NeoText.get("home.match"),
+                matchChoice = choice(NeoText.get("home.match"),
                         new String[] {NeoText.get("home.bo1"), NeoText.get("home.bo3"),
                                 NeoText.get("home.bo5")},
                         NeoText.get("home.bo" + NeoSettings.bestOf(format)),
@@ -2190,7 +2197,8 @@ et}) y no se tocan.
                             updateSummary();
                         }),
                 bracketLimitChoice(),
-                variantChoice(),
+                variantsBox = variantChoice(),
+                hordeChoice(),
                 scaleChoice());
         options.setAlignment(Pos.CENTER_LEFT);
         options.setMinWidth(0);
@@ -2203,6 +2211,8 @@ et}) y no se tocan.
         final Button watch = new Button(NeoText.get("home.watch"));
         unshrinkable(watch).getStyleClass().add("btn-secondary");
         watch.setOnAction(e -> launch(onStart, true));
+        watchButton = watch;
+        refreshHordeControls();
 
         final Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
@@ -2295,6 +2305,12 @@ et}) y no se tocan.
             b.setMinWidth(Region.USE_PREF_SIZE);
             b.setOnAction(e -> pickOpponentDeck(index));
             opponentButtons.add(b);
+            if (NeoSettings.hordeEnabled(format) && index == 2) {
+                b.setText(NeoText.get("home.horde"));
+                b.setDisable(true);
+                row.getChildren().add(seat(b, teamBox(3)));
+                continue;
+            }
             final HBox who = rivalCommanderButton(index) == null ? new HBox(2, b)
                     : new HBox(2, b, rivalCommanderButton(index));
             who.getChildren().add(seatKindButton(index));
@@ -2528,7 +2544,10 @@ et}) y no se tocan.
             box.getItems().add(t);
         }
         box.setValue(seat < teams.length ? teams[seat] + 1 : seat + 1);
-        if (twoHeaded()) {
+        if (NeoSettings.hordeEnabled(format)) {
+            box.setValue(seat == 3 ? 2 : 1);
+            box.setDisable(true);
+        } else if (twoHeaded()) {
             // Two-Headed Giant reparte el: de dos en dos por asiento, como el
             // lobby de Forge. Se ensenya y no se toca (lo guardado se conserva
             // para cuando se apague).
@@ -2551,6 +2570,10 @@ et}) y no se tocan.
 
     private void refreshOpponentLabels() {
         for (int i = 0; i < opponentButtons.size(); i++) {
+            if (NeoSettings.hordeEnabled(format) && i == 2) {
+                opponentButtons.get(i).setText(NeoText.get("home.horde"));
+                continue;
+            }
             final Deck d = i < opponentDecks.size() ? opponentDecks.get(i) : null;
             final String pool = d == null ? opponentPools.get(i) : null;
             // -Dneo.home.rivalLabel=X: ese nombre para todos los rivales, para
@@ -2588,18 +2611,19 @@ et}) y no se tocan.
 
     /** Si la partida va por equipos: alguien comparte equipo con alguien. */
     private boolean hasTeams() {
-        return twoHeaded() || opponents > 1 && !forge.neo.match.NeoTeams.isFreeForAll(teams);
+        return NeoSettings.hordeEnabled(format) || twoHeaded() || opponents > 1 && !forge.neo.match.NeoTeams.isFreeForAll(teams);
     }
 
     /** Si esta partida va a ser Two-Headed Giant: encendido, formato que vale y cuatro jugadores. */
     private boolean twoHeaded() {
-        return forge.neo.match.TwoHeadedGiant.applies(NeoSettings.twoHeadedGiant(),
+        return !NeoSettings.hordeEnabled(format)
+                && forge.neo.match.TwoHeadedGiant.applies(NeoSettings.twoHeadedGiant(),
                 format.getGameType(), opponents);
     }
 
     /** Si el reparto no se puede jugar: todos en el mismo equipo. */
     private boolean notEnoughTeams() {
-        return !twoHeaded() && opponents > 1 && !forge.neo.match.NeoTeams.isEnoughTeams(teams);
+        return !NeoSettings.hordeEnabled(format) && !twoHeaded() && opponents > 1 && !forge.neo.match.NeoTeams.isEnoughTeams(teams);
     }
 
     /** Los nombres de los preconstruidos son largos; en un boton no caben. */
@@ -2747,6 +2771,12 @@ et}) y no se tocan.
      * el jugador no cambiara nada.
      */
     private void launch(final StartHandler onStart, final boolean watch) {
+        if (NeoSettings.hordeEnabled(format)) {
+            enforceHordeSetup();
+            if (watch) {
+                return;
+            }
+        }
         // Todos en el mismo equipo: JUGAR ya esta apagado (updateSummary), pero
         // VER no, y con un solo equipo el motor da la partida por acabada
         // antes de empezar.
@@ -2765,7 +2795,7 @@ et}) y no se tocan.
             NeoSettings.save();
             System.out.println("[home] mazo al azar de " + randomPoolName() + ": " + drawn.getName());
             onStart.start(drawn, opponents, aiProfile, watch, resolvedOpponentDecks(),
-                    hasTeams() ? teams.clone() : null);
+                    NeoSettings.hordeEnabled(format) ? new int[] {0, 0, 0, 1} : hasTeams() ? teams.clone() : null);
             return;
         }
         if (selected == null || notEnoughTeams()) {
@@ -2777,7 +2807,7 @@ et}) y no se tocan.
         NeoSettings.setTeams(format, forge.neo.match.NeoTeams.toSetting(teams));
         NeoSettings.save();
         onStart.start(effectiveDeck(), opponents, aiProfile, watch, resolvedOpponentDecks(),
-                hasTeams() ? teams.clone() : null);
+                NeoSettings.hordeEnabled(format) ? new int[] {0, 0, 0, 1} : hasTeams() ? teams.clone() : null);
     }
 
     /**
@@ -2813,6 +2843,11 @@ et}) y no se tocan.
         final java.util.Set<String> used = new java.util.HashSet<>();
 
         for (int i = 0; i < opponents; i++) {
+            if (NeoSettings.hordeEnabled(format) && i == 2) {
+                // The preset bypasses survivor/Commander conformance checks.
+                out.add(forge.neo.horde.HordeMode.deck(NeoSettings.hordeSetup()));
+                continue;
+            }
             final Deck chosen = i < opponentDecks.size() ? opponentDecks.get(i) : null;
             if (chosen != null) {
                 out.add(forge.neo.deck.CommanderChoice.apply(chosen, opponentCommanders.get(i)));
@@ -2904,6 +2939,107 @@ et}) y no se tocan.
         final HBox buttons = new HBox(4, b, shared);
         buttons.setAlignment(Pos.CENTER_LEFT);
         return buttons;
+    }
+
+    /** Local cooperative mode with its own fixed seating and health choice. */
+    private Region hordeChoice() {
+        if (!forge.neo.horde.HordeMode.appliesTo(format)) {
+            final Region unavailable = new Region();
+            unavailable.setVisible(false);
+            unavailable.setManaged(false);
+            return unavailable;
+        }
+        final Button enabled = new Button(NeoText.get("home.horde"));
+        enabled.setId("home-horde");
+        enabled.getStyleClass().add("segment");
+        enabled.pseudoClassStateChanged(SELECTED, NeoSettings.hordeEnabled(format));
+        enabled.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
+        final var size = new javafx.scene.control.ComboBox<Integer>();
+        size.getItems().setAll(forge.neo.horde.HordeMode.DECK_SIZES);
+        size.setValue(NeoSettings.hordeSetup().deckSize());
+        final Label sizeCaption = new Label(NeoText.get("horde.deckSize"));
+        sizeCaption.setLabelFor(size);
+        final HBox sizeRow = new HBox(6, sizeCaption, size);
+        sizeRow.setAlignment(Pos.CENTER_LEFT);
+        sizeRow.setDisable(!NeoSettings.hordeEnabled(format));
+        size.setOnAction(e -> {
+            if (size.getValue() != null && size.getValue() != NeoSettings.hordeSetup().deckSize()) {
+                NeoSettings.setHordeDeckSize(size.getValue());
+                NeoSettings.save();
+                updateSummary();
+            }
+        });
+        final Region health = choice(NeoText.get("home.horde.health"),
+                new String[] {NeoText.get("home.horde.deck"), NeoText.get("home.horde.life")},
+                NeoText.get(NeoSettings.hordeHealth() == forge.neo.horde.HordeMode.Health.LIFE
+                        ? "home.horde.life" : "home.horde.deck"), value -> {
+                    NeoSettings.set(NeoSettings.HORDE_HEALTH,
+                            NeoText.get("home.horde.life").equals(value) ? "LIFE" : "DECK");
+                    size.setValue(NeoSettings.hordeSetup().deckSize());
+                    NeoSettings.save();
+                    updateSummary();
+                });
+        health.setDisable(!NeoSettings.hordeEnabled(format));
+        enabled.setOnAction(e -> {
+            final boolean on = !NeoSettings.hordeEnabled(format);
+            NeoSettings.setBool(NeoSettings.HORDE_ENABLED, on);
+            if (on) {
+                enforceHordeSetup();
+            }
+            NeoSettings.save();
+            enabled.pseudoClassStateChanged(SELECTED, on);
+            health.setDisable(!on);
+            sizeRow.setDisable(!on);
+            refreshVariantButtons();
+            refreshHordeControls();
+            rebuildOpponentRow();
+            updateSummary();
+        });
+        final VBox box = new VBox(4, enabled, health, sizeRow);
+        box.setAlignment(Pos.CENTER_LEFT);
+        return box;
+    }
+
+    private void enforceHordeSetup() {
+        opponents = 3;
+        NeoSettings.setOpponents(format, 3);
+        NeoSettings.setBestOf(format, 1);
+        NeoSettings.setBool(NeoSettings.PLANECHASE, false);
+        NeoSettings.setBool(NeoSettings.ARCHENEMY, false);
+        NeoSettings.setBool(NeoSettings.TWO_HEADED_GIANT, false);
+    }
+
+    private void refreshHordeControls() {
+        final boolean on = NeoSettings.hordeEnabled(format);
+        if (opponentCountChoice != null) {
+            opponentCountChoice.setDisable(on);
+            if (on) {
+                selectChoice(opponentCountChoice, "3");
+            }
+        }
+        if (matchChoice != null) {
+            matchChoice.setDisable(on);
+            if (on) {
+                selectChoice(matchChoice, NeoText.get("home.bo1"));
+            }
+        }
+        if (variantsBox != null) {
+            variantsBox.setDisable(on);
+        }
+        if (watchButton != null) {
+            watchButton.setDisable(on);
+        }
+    }
+
+    /** Update an existing segmented choice after the mode fixes its value. */
+    private static void selectChoice(final Region choice, final String value) {
+        final VBox lines = (VBox) ((VBox) choice).getChildren().get(1);
+        for (final javafx.scene.Node line : lines.getChildren()) {
+            for (final javafx.scene.Node node : ((HBox) line).getChildren()) {
+                final Button button = (Button) node;
+                button.pseudoClassStateChanged(SELECTED, value.equals(button.getText()));
+            }
+        }
     }
 
     /**
@@ -3226,7 +3362,8 @@ et}) y no se tocan.
                     : NeoText.get("home.summary.random", format.getLabel(), randomPoolName(), n,
                             opponents + 1, LookScreen.aiSummary(aiProfile, opponents))
                             // Two-Headed Giant tambien con mazo al azar.
-                            + (twoHeaded() ? "  \u00b7  " + NeoText.get("home.2hg") : ""));
+                            + (NeoSettings.hordeEnabled(format) ? "  ·  " + NeoText.get("home.horde")
+                                    : twoHeaded() ? "  \u00b7  " + NeoText.get("home.2hg") : ""));
             summary.pseudoClassStateChanged(INVALID, n == 0 || noTeams);
             play.setDisable(n == 0 || noTeams);
             return;
@@ -3251,7 +3388,11 @@ et}) y no se tocan.
             problem = forge.util.Localizer.getInstance().getMessage("lblNotEnoughTeams");
         }
 
-        if (problem == null && twoHeaded()) {
+        if (problem == null && NeoSettings.hordeEnabled(format)) {
+            summary.setText(NeoText.get("home.horde.summary", selected.getName(),
+                    NeoText.get(NeoSettings.hordeHealth() == forge.neo.horde.HordeMode.Health.LIFE
+                            ? "home.horde.life" : "home.horde.deck"), NeoSettings.hordeSetup().deckSize()));
+        } else if (problem == null && twoHeaded()) {
             summary.setText(NeoText.get("home.summary.2hg",
                     format.getLabel(), selected.getName(), DeckTile.totalCards(selected),
                     LookScreen.aiSummary(aiProfile, opponents)));
@@ -3288,14 +3429,14 @@ et}) y no se tocan.
         if (problem == null || houseRules) {
             int people = 1;
             for (int i = 0; i < opponents; i++) {
-                if (forge.neo.look.RivalSetup.isHuman(i)) {
+                if ((!NeoSettings.hordeEnabled(format) || i < 2) && forge.neo.look.RivalSetup.isHuman(i)) {
                     people++;
                 }
             }
             if (people > 1) {
                 summary.setText(summary.getText() + "  ·  " + NeoText.get("home.seat.summary", people));
             }
-            if (NeoSettings.bestOf(format) > 1) {
+            if (!NeoSettings.hordeEnabled(format) && NeoSettings.bestOf(format) > 1) {
                 summary.setText(summary.getText() + "  ·  "
                         + NeoText.get("home.bo" + NeoSettings.bestOf(format) + ".summary"));
             }
