@@ -1591,14 +1591,21 @@ public final class NeoSettings {
     }
 
     public static forge.neo.horde.HordeMode.Setup hordeSetup() {
-        return hordeScenario() == forge.neo.horde.HordeMode.Scenario.ELDRAZI
+        final var mode = hordeScenario();
+        if (mode == forge.neo.horde.HordeMode.Scenario.CLASSIC) {
+            return forge.neo.horde.HordeMode.Setup.classic();
+        }
+        return mode == forge.neo.horde.HordeMode.Scenario.ELDRAZI
                 ? forge.neo.horde.HordeMode.Setup.eldrazi() : zombieHordeSetup();
     }
 
     public static forge.neo.horde.HordeMode.Scenario hordeScenario() {
         if (!hordeEnabled()) { return null; }
-        return "ELDRAZI".equals(get(HORDE_SCENARIO, "ZOMBIE"))
-                ? forge.neo.horde.HordeMode.Scenario.ELDRAZI : forge.neo.horde.HordeMode.Scenario.ZOMBIE;
+        try {
+            return forge.neo.horde.HordeMode.Scenario.valueOf(get(HORDE_SCENARIO, "ZOMBIE"));
+        } catch (final IllegalArgumentException invalid) {
+            return forge.neo.horde.HordeMode.Scenario.ZOMBIE;
+        }
     }
 
     public static void setHordeScenario(final forge.neo.horde.HordeMode.Scenario scenario) {

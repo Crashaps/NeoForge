@@ -49,12 +49,15 @@ public final class HordeLobby {
         if (profile == null) { return null; }
         final String[] parts = profile.substring(PROFILE.length()).split(":", -1);
         // Keep the established Zombie v2 profile unchanged for existing clients.
-        final boolean eld = parts.length == 5 && "ELDRAZI".equals(parts[0]);
-        if (!eld && parts.length != 4) { return null; }
-        final var scenario = eld ? HordeMode.Scenario.ELDRAZI : HordeMode.Scenario.ZOMBIE;
-        final int offset = eld ? 1 : 0;
-        if (!HordeMode.rulesVersion(scenario).equals(parts[offset + 3])) { return null; }
+        if (parts.length != 4 && parts.length != 5) { return null; }
+        final int offset = parts.length - 4;
         try {
+            final var scenario = offset == 0 ? HordeMode.Scenario.ZOMBIE : HordeMode.Scenario.valueOf(parts[0]);
+            if (offset == 1 && scenario == HordeMode.Scenario.ZOMBIE) { return null; }
+            if (!HordeMode.rulesVersion(scenario).equals(parts[offset + 3])
+                    || !UUID.fromString(parts[offset + 2]).toString().equals(parts[offset + 2])) {
+                return null;
+            }
             return new HordeMode.Setup(HordeMode.Health.valueOf(parts[offset]),
                     Integer.parseInt(parts[offset + 1]), scenario);
         } catch (final IllegalArgumentException e) {
@@ -101,7 +104,11 @@ public final class HordeLobby {
         while (lobby.getNumberOfSlots() < 4) { lobby.addSlot(); }
         final LobbySlot horde = lobby.getSlot(3);
         horde.setType(LobbySlotType.AI);
-        horde.setName(setup.scenario() == HordeMode.Scenario.ELDRAZI ? "Eldrazi Horde" : "Zombie Horde");
+        horde.setName(switch (setup.scenario()) {
+            case CLASSIC -> "Classic Zombie Horde";
+            case ELDRAZI -> "Eldrazi Horde";
+            case ZOMBIE -> "Zombie Horde";
+        });
         horde.setAiProfile(PROFILE + "pending");
         horde.setDeck(null);
         for (int i = 0; i < 4; i++) {
@@ -132,7 +139,7 @@ public final class HordeLobby {
         if (!roster.equals(state.roster)) {
             state.roster = roster;
             final var scenario = state.setup.scenario();
-            state.config = PROFILE + (scenario == HordeMode.Scenario.ELDRAZI ? "ELDRAZI:" : "")
+            state.config = PROFILE + (scenario == HordeMode.Scenario.ZOMBIE ? "" : scenario.name() + ":")
                     + state.setup.health().name() + ":" + state.setup.deckSize()
                     + ":" + UUID.randomUUID() + ":" + HordeMode.rulesVersion(scenario);
             state.acknowledgements.clear();
@@ -172,7 +179,7 @@ public final class HordeLobby {
         if (!state.config.equals(lobby.getSlot(3).getAiProfile())) { return "Horde mode configuration has changed"; }
         for (final forge.game.GameType variant : NeoLobby.variants(lobby)) {
             if (variant != forge.game.GameType.Commander && variant != forge.game.GameType.Constructed) {
-                return "Horde mode requires separate survivor turns without other variants";
+                return "Horde mode provides its own team rules and cannot combine with other variants";
             }
         }
         if (NeoLobby.archenemyOf(lobby) != NeoLobby.Archenemy.OFF || NeoLobby.planechaseOn(lobby)

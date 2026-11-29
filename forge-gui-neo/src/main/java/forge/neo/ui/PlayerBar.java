@@ -44,6 +44,7 @@ public class PlayerBar extends HBox {
     private final Label eldraziProgress = new Label();
     private final Button balanceRewards = new Button();
     private boolean deckHealth;
+    private boolean sharedLife;
     private final Label hand = new Label();
     private final Label library = new Label();
     private final Label graveyard = new Label();
@@ -879,13 +880,20 @@ public class PlayerBar extends HBox {
     }
 
     public void setHealth(final int v, final boolean useDeckHealth) {
-        if (deckHealth != useDeckHealth) {
+        setHealth(v, useDeckHealth, false);
+    }
+
+    public void setHealth(final int v, final boolean useDeckHealth, final boolean useSharedLife) {
+        if (deckHealth != useDeckHealth || sharedLife != useSharedLife) {
             deckHealth = useDeckHealth;
+            sharedLife = useSharedLife;
             lastLife = Integer.MIN_VALUE;
             if (lifeReset != null) { lifeReset.stop(); }
             life.getStyleClass().removeAll("life-up", "life-down");
-            lifeCaption.setText(NeoText.get(deckHealth ? "horde.health.deck" : "bar.life"));
-            life.setTooltip(deckHealth ? new javafx.scene.control.Tooltip(NeoText.get("horde.health.tip")) : null);
+            lifeCaption.setText(NeoText.get(deckHealth ? "horde.health.deck"
+                    : sharedLife ? "horde.classic.sharedLife" : "bar.life"));
+            final String tip = deckHealth ? "horde.health.tip" : sharedLife ? "horde.classic.sharedLife.tip" : null;
+            life.setTooltip(tip == null ? null : new Tooltip(NeoText.get(tip)));
         }
         final boolean changed = lastLife != Integer.MIN_VALUE && v != lastLife;
         final boolean up = v > lastLife;

@@ -947,6 +947,23 @@ public class TableBinder {
         return result;
     }
 
+    /** The Classic Horde marker and the shared team both travel in the match view. */
+    public static boolean isClassicSharedLife(final Iterable<PlayerView> players, final PlayerView player) {
+        if (players == null || player == null) { return false; }
+        for (final PlayerView other : players) {
+            if (other != null && !player.sharesTeamWith(other)
+                    && forge.neo.horde.HordeMode.isClassicHorde(other)) {
+                for (final PlayerView teammate : players) {
+                    if (teammate != null && !player.equals(teammate) && player.sharesTeamWith(teammate)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
     private void applyPlayer(final GameView gv, final PlayerView p, final int seat) {
         final boolean opponent = seat >= 0;
         final var bar = opponent ? table.opponentBar(seat) : table.getSelfBar();
@@ -971,7 +988,8 @@ public class TableBinder {
         bar.setPlayerName(PlayerName.of(p));
         bar.setCommanderNames(commanderNames(p));
         final boolean deckHealth = forge.neo.horde.HordeMode.usesDeckHealth(p);
-        bar.setHealth(deckHealth ? p.getZoneSize(ZoneType.Library) : p.getLife(), deckHealth);
+        final boolean sharedLife = !deckHealth && isClassicSharedLife(gv.getPlayers(), p);
+        bar.setHealth(deckHealth ? p.getZoneSize(ZoneType.Library) : p.getLife(), deckHealth, sharedLife);
         bar.setEldraziProgress(forge.neo.horde.HordeMode.eldraziStatus(p));
         // En Two-Headed Giant el turno es del equipo: se encienden los dos.
         bar.setActiveTurn(p.sharesTeamWith(gv.getPlayerTurn()));

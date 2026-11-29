@@ -286,12 +286,15 @@ public class LobbyScreen extends BorderPane
     }
 
     private Region hordeRow() {
-        final HBox modes = new HBox(8, new Label(NeoText.get("horde.mode")));
+        final var modes = new javafx.scene.layout.FlowPane(8, 4, new Label(NeoText.get("horde.mode")));
+        modes.setPrefWrapLength(450);
         modes.setAlignment(Pos.CENTER_LEFT);
         final Button off = new Button(NeoText.get("horde.off"));
         final Button zombie = new Button(NeoText.get("horde.title"));
+        final Button classic = new Button(NeoText.get("horde.classic"));
         final Button eldrazi = new Button(NeoText.get("horde.eldrazi"));
         zombie.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
+        classic.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.classic.tip")));
         eldrazi.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.eldrazi.tip")));
         final Button deck = new Button(NeoText.get("horde.health.deck"));
         final Button life = new Button(NeoText.get("horde.health.life"));
@@ -308,6 +311,7 @@ public class LobbyScreen extends BorderPane
                 chooseHorde(lastZombieSetup == null ? NeoSettings.zombieHordeSetup() : lastZombieSetup);
             }
         });
+        classic.setOnAction(e -> chooseHorde(HordeMode.Setup.classic()));
         eldrazi.setOnAction(e -> chooseHorde(HordeMode.Setup.eldrazi()));
         deck.setOnAction(e -> chooseHordeHealth(HordeMode.Health.DECK));
         life.setOnAction(e -> chooseHordeHealth(HordeMode.Health.LIFE));
@@ -318,7 +322,7 @@ public class LobbyScreen extends BorderPane
                 chooseHorde(new HordeMode.Setup(setup.health(), size.getValue()));
             }
         });
-        if (host) { modes.getChildren().addAll(off, zombie, eldrazi); }
+        if (host) { modes.getChildren().addAll(off, zombie, classic, eldrazi); }
         final Label selected = new Label();
         selected.setWrapText(true);
         final VBox row = new VBox(5, modes, selected, zombieOptions);
@@ -331,6 +335,7 @@ public class LobbyScreen extends BorderPane
                     && !forge.neo.net.NeoNetEvent.isLimited(l) && HordeMode.appliesTo(format);
             off.setDisable(l == null || l.isMatchActive());
             zombie.setDisable(!allowed);
+            classic.setDisable(!allowed);
             eldrazi.setDisable(!allowed);
             zombieOptions.setDisable(!allowed || !zombies);
             zombieOptions.setVisible(host && zombies);
@@ -338,12 +343,15 @@ public class LobbyScreen extends BorderPane
             size.setValue(zombies ? setup.deckSize() : null);
             off.pseudoClassStateChanged(SELECTED, !forge.neo.net.HordeLobby.enabled(l));
             zombie.pseudoClassStateChanged(SELECTED, zombies);
+            classic.pseudoClassStateChanged(SELECTED, scenario == HordeMode.Scenario.CLASSIC);
             eldrazi.pseudoClassStateChanged(SELECTED, scenario == HordeMode.Scenario.ELDRAZI);
             deck.pseudoClassStateChanged(SELECTED, zombies && setup.health() == HordeMode.Health.DECK);
             life.pseudoClassStateChanged(SELECTED, zombies && setup.health() == HordeMode.Health.LIFE);
             final String summary;
             if (setup == null) {
                 summary = forge.neo.net.HordeLobby.enabled(l) ? NeoText.get("horde.lobby.update") : "";
+            } else if (scenario == HordeMode.Scenario.CLASSIC) {
+                summary = NeoText.get("horde.classic.lobby", setup.deckSize());
             } else {
                 summary = NeoText.get(zombies ? "horde.title" : "horde.eldrazi") + " · "
                         + NeoText.get(setup.health() == HordeMode.Health.DECK ? "horde.health.deck" : "horde.health.life")
@@ -1549,8 +1557,11 @@ public class LobbyScreen extends BorderPane
 
         if (forge.neo.net.HordeLobby.enabled(l) && index == 3) {
             final var setup = forge.neo.net.HordeLobby.setup(l);
-            who.setText(NeoText.get(setup == null ? "horde.mode" : setup.scenario() == HordeMode.Scenario.ELDRAZI
-                    ? "horde.eldrazi" : "horde.title"));
+            who.setText(NeoText.get(setup == null ? "horde.mode" : switch (setup.scenario()) {
+                case CLASSIC -> "horde.classic";
+                case ELDRAZI -> "horde.eldrazi";
+                case ZOMBIE -> "horde.title";
+            }));
             kind.setText(NeoText.get("horde.lobby.locked"));
             return row;
         }

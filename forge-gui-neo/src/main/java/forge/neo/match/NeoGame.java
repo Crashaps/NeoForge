@@ -275,6 +275,10 @@ public final class NeoGame {
             return null;
         }
 
+        default GameRules createRules(final GameType gameType) {
+            return new GameRules(gameType);
+        }
+
         /** El asiento del humano, con su mazo. */
         RegisteredPlayer human(Deck deck, int seats);
 
@@ -494,8 +498,9 @@ public final class NeoGame {
         // jugar un Bo3. Solo el evento de draft/sellado pide 3 (la auditoría del motor
         // C5). (getDefaultRules de HostedMatch es privado, asi que
         // construimos las reglas aqui.)
-        final GameRules rules = new GameRules(seating != null && seating.gameType() != null
-                ? seating.gameType() : format.getGameType());
+        final GameType gameType = seating != null && seating.gameType() != null
+                ? seating.gameType() : format.getGameType();
+        final GameRules rules = seating == null ? new GameRules(gameType) : seating.createRules(gameType);
         rules.setGamesPerMatch(gamesPerMatch);
 
         // ---- ESTO ES LO QUE HACE QUE COMMANDER SEA COMMANDER ----

@@ -14,6 +14,7 @@ import forge.card.CardRules;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
 import forge.game.Game;
+import forge.game.GameRules;
 import forge.game.GameType;
 import forge.game.card.CardView;
 import forge.game.card.CounterType;
@@ -31,8 +32,9 @@ import forge.neo.match.NeoGame;
 /** Four-seat cooperative scenario. The host owns every horde decision. */
 public final class HordeMode {
     public enum Health { DECK, LIFE }
-    public enum Scenario { ZOMBIE, ELDRAZI }
+    public enum Scenario { ZOMBIE, ELDRAZI, CLASSIC }
     public static final String NAME = "Zombie Apocalypse";
+    public static final String CLASSIC_NAME = "Classic Zombie Horde";
     public static final String RULES_VERSION = "zombie-horde-2";
     public static final int PREPARATION_TURNS = 3;
     public static final int HORDE_SEAT = 3;
@@ -40,6 +42,7 @@ public final class HordeMode {
     private static final List<Integer> WAVE_DICE = List.of(4, 6, 8, 10, 12, 20);
     static final String RULES_PREFIX = "Zombie Apocalypse Rules - ";
     static final String ELDRAZI_RULES = "Eldrazi Horde Rules";
+    static final String CLASSIC_RULES = "Classic Zombie Horde Rules";
     static final CounterType BREACHES = CounterType.getType("Breaches opened");
     static final CounterType BREACH_LEFT = CounterType.getType("Breach cards");
     static final CounterType BALANCE_LEFT = CounterType.getType("Balance cards");
@@ -48,6 +51,7 @@ public final class HordeMode {
     private static final List<PaperCard> ENTRIES = new ArrayList<>();
     private static final PaperCard[] RULES = new PaperCard[2];
     private static PaperCard eldraziRules;
+    private static PaperCard classicRules;
     private static PaperCard firstPlayer;
     private static boolean installed;
 
@@ -65,6 +69,10 @@ public final class HordeMode {
                 if (health != Health.DECK || deckSize != EldraziDecks.MAIN_SIZE) {
                     throw new IllegalArgumentException("Eldrazi Horde uses the fixed 60-card deck health setup");
                 }
+            } else if (scenario == Scenario.CLASSIC) {
+                if (health != Health.DECK || deckSize != ClassicHordeDeck.DECK_SIZE) {
+                    throw new IllegalArgumentException("Classic uses the fixed 75-card deck health setup");
+                }
             } else if (!DECK_SIZES.contains(deckSize)) {
                 throw new IllegalArgumentException("Horde deck size must be 100, 150 or 200");
             }
@@ -73,10 +81,27 @@ public final class HordeMode {
         public static Setup eldrazi() {
             return new Setup(Health.DECK, EldraziDecks.MAIN_SIZE, Scenario.ELDRAZI);
         }
+        public static Setup classic() {
+            return new Setup(Health.DECK, ClassicHordeDeck.DECK_SIZE, Scenario.CLASSIC);
+        }
     }
 
     public static String rulesVersion(final Scenario scenario) {
-        return scenario == Scenario.ELDRAZI ? "eldrazi-horde-rules1-pool1" : RULES_VERSION;
+        return switch (scenario) {
+            case ZOMBIE -> RULES_VERSION;
+            case ELDRAZI -> "eldrazi-horde-rules1-pool1";
+            case CLASSIC -> "classic-zombie-horde-rules1-pool1";
+        };
+    }
+
+    public static GameRules gameRules(final GameType format, final Setup setup) {
+        if (setup != null && setup.scenario() == Scenario.CLASSIC) {
+            // The lobby must keep its normal variant settings and 3v1 seat assignment.
+            return new GameRules(format) {
+                @Override public boolean hasSharedTeamTurns() { return true; }
+            };
+        }
+        return new GameRules(format);
     }
 
     public record EldraziStatus(int breaches, int breachRemaining, int balanceRemaining) { }
@@ -99,8 +124,11 @@ public final class HordeMode {
     /** The command-zone card's rules identity is available on both host and guest views. */
     public static boolean usesDeckHealth(final PlayerView player) {
         return commandCard(player, RULES_PREFIX + Health.DECK.name()) != null
-                || commandCard(player, ELDRAZI_RULES) != null;
+                || commandCard(player, ELDRAZI_RULES) != null
+                || isClassicHorde(player);
     }
+
+    public static boolean isClassicHorde(final PlayerView player) { return commandCard(player, CLASSIC_RULES) != null; }
 
     private static CardView commandCard(final PlayerView player, final String name) {
         if (player == null) { return null; }
@@ -149,10 +177,40 @@ public final class HordeMode {
                 "The first wave reveals up to six entries, and later waves reveal up to ten. A wave stops after one non-token plus one per prior breach. A breach reveals a boss. Removing a marked threat unlocks Balance rewards. Damage mills only the main deck. Empty the deck and defeat the remaining Horde creatures to win.");
         addDeckHealthRules(eldrazi);
         eldraziRules = custom(eldrazi);
+        classicMarker(ClassicHordeDeck.ZOMBIE, 2);
+        classicMarker(ClassicHordeDeck.GIANT, 5);
+        final String markers = markerFilter(ClassicHordeDeck.MARKERS);
+        final List<String> classic = new ArrayList<>(List.of(
+                "Name:" + CLASSIC_RULES, "ManaCost:no cost", "Types:Enchantment",
+                "SVar:ClassicPreparation:Number$0",
+                "R:Event$ BeginTurn | ActiveZones$ Command | ValidPlayer$ You | CheckSVar$ ClassicPreparation | SVarCompare$ LT3 | Skip$ True",
+                "R:Event$ BeginPhase | ActiveZones$ Command | ValidPlayer$ You | Phase$ Draw | Skip$ True",
+                "S:Mode$ CantDraw | ValidPlayer$ You | EffectZone$ Command",
+                "S:Mode$ CantBeCast | ValidCard$ " + markers + " | Caster$ Opponent | EffectZone$ Command",
+                "R:Event$ Moved | ActiveZones$ Command | ValidCard$ " + markers + " | Origin$ Stack | ExcludeDestination$ Exile | ReplaceWith$ ExileMarker",
+                "R:Event$ Moved | ActiveZones$ Command | ValidCard$ " + markers + " | Destination$ Battlefield | ReplaceWith$ ExileMarker",
+                "SVar:ExileMarker:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ All | Destination$ Exile",
+                "S:Mode$ Continuous | Affected$ Creature.Zombie+YouCtrl | EffectZone$ Command | AddKeyword$ Haste",
+                "S:Mode$ MustAttack | ValidCreature$ Creature.Zombie+YouCtrl | EffectZone$ Command",
+                "S:Mode$ CantBlock | ValidCard$ Creature.Zombie+YouCtrl | EffectZone$ Command",
+                "Oracle:Three survivors share a turn and 60 life. Take three team turns to prepare. Then the Horde reveals tokens up to the first non-token and casts the revealed entries. Horde Zombies have haste, must attack if able, and cannot block. Damage mills the Horde. Empty its library and clear its creatures to win.",
+                "AI:RemoveDeck:All"));
+        addDeckHealthRules(classic);
+        classicRules = custom(classic);
         // Forge's established first-player mechanism; no extra scheme/turn variant.
         firstPlayer = custom(List.of("Name:Power Play", "ManaCost:no cost", "Types:Conspiracy",
                 "Oracle:The first survivor starts this Zombie Apocalypse scenario.", "AI:RemoveDeck:All"));
         installed = true;
+    }
+
+    private static void classicMarker(final String name, final int size) {
+        custom(List.of("Name:" + name, "ManaCost:no cost", "Types:Creature Zombie", "Colors:black",
+                "PT:" + size + "/" + size,
+                "A:SP$ Token | Cost$ 0 | TokenScript$ b_2_2_zombie | TokenPower$ " + size
+                        + " | TokenToughness$ " + size + " | TokenOwner$ You | SubAbility$ ExileOnResolve",
+                "SVar:ExileOnResolve:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Exile",
+                "Oracle:This Horde entry creates a " + size + "/" + size + " Zombie when its spell resolves.",
+                "AI:RemoveDeck:All"));
     }
 
     private static String markerFilter(final List<String> names) {
@@ -198,6 +256,7 @@ public final class HordeMode {
     public static Deck deck(final Setup setup) {
         install();
         if (setup.scenario() == Scenario.ELDRAZI) { return EldraziDecks.mainDeck(); }
+        if (setup.scenario() == Scenario.CLASSIC) { return ClassicHordeDeck.deck(); }
         final int size = setup.deckSize();
         final Deck deck = new Deck(NAME + " - " + setup.health().name() + " (" + size + ")");
         final var main = deck.getOrCreate(DeckSection.Main);
@@ -218,8 +277,12 @@ public final class HordeMode {
         seat.setStartingHand(0);
         seat.setStartingLife(200);
         seat.setTeamNumber(1);
-        seat.addExtraCardsInCommandZone(new ArrayList<IPaperCard>(List.of(
-                setup.scenario() == Scenario.ELDRAZI ? eldraziRules : RULES[health.ordinal()])));
+        final PaperCard rules = switch (setup.scenario()) {
+            case CLASSIC -> classicRules;
+            case ELDRAZI -> eldraziRules;
+            case ZOMBIE -> RULES[health.ordinal()];
+        };
+        seat.addExtraCardsInCommandZone(new ArrayList<IPaperCard>(List.of(rules)));
         seat.setPlayer(new HordePlayer(setup));
         return seat;
     }
@@ -229,10 +292,15 @@ public final class HordeMode {
         if (original.size() != 4) { throw new IllegalArgumentException("Zombie Apocalypse requires four seats"); }
         install();
         final List<RegisteredPlayer> result = new ArrayList<>(original);
-        for (int i = 0; i < HORDE_SEAT; i++) { result.get(i).setTeamNumber(0); }
+        for (int i = 0; i < HORDE_SEAT; i++) { setSurvivor(result.get(i), setup); }
         result.get(0).addExtraCardsInCommandZone(new ArrayList<IPaperCard>(List.of(firstPlayer)));
         result.set(HORDE_SEAT, hordeSeat(setup));
         return result;
+    }
+
+    private static void setSurvivor(final RegisteredPlayer seat, final Setup setup) {
+        seat.setTeamNumber(0);
+        if (setup.scenario() == Scenario.CLASSIC) { seat.setStartingLife(60); }
     }
 
     public static NeoGame.Seating seating(final NeoFormat format, final Setup setup) {
@@ -240,17 +308,18 @@ public final class HordeMode {
         install();
         return new NeoGame.Seating() {
             @Override public EnumSet<GameType> variants() { return EnumSet.of(format.getGameType()); }
+            @Override public GameRules createRules(final GameType gameType) { return HordeMode.gameRules(gameType, setup); }
             @Override public RegisteredPlayer human(final Deck deck, final int seats) {
                 if (seats != 4) { throw new IllegalArgumentException("Zombie Apocalypse requires four seats"); }
                 final RegisteredPlayer p = format.register(deck, seats);
-                p.setTeamNumber(0);
+                setSurvivor(p, setup);
                 p.addExtraCardsInCommandZone(new ArrayList<IPaperCard>(List.of(firstPlayer)));
                 return p;
             }
             @Override public RegisteredPlayer opponent(final int i, final Deck deck, final int seats) {
                 if (i == 2) { return hordeSeat(setup); }
                 final RegisteredPlayer p = format.register(deck, seats);
-                p.setTeamNumber(0);
+                setSurvivor(p, setup);
                 return p;
             }
             @Override public LobbyPlayer player(final int i, final String profile) {
@@ -263,7 +332,11 @@ public final class HordeMode {
     private static final class HordePlayer extends LobbyPlayerAi {
         private final Setup setup;
         HordePlayer(final Setup setup) {
-            super(setup.scenario() == Scenario.ELDRAZI ? "Eldrazi Horde" : "Zombie Horde", Set.of());
+            super(switch (setup.scenario()) {
+                case CLASSIC -> CLASSIC_NAME;
+                case ELDRAZI -> "Eldrazi Horde";
+                case ZOMBIE -> "Zombie Horde";
+            }, Set.of());
             this.setup = setup;
         }
         @Override public Player createIngamePlayer(final Game game, final int id) {

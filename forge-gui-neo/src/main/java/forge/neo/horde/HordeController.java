@@ -6,15 +6,23 @@ import java.util.List;
 
 import forge.LobbyPlayer;
 import forge.ai.ComputerUtil;
+import forge.ai.ComputerUtilMana;
 import forge.ai.PlayerControllerAi;
+import forge.card.mana.ManaCost;
 import forge.game.Game;
 import forge.game.GameEntity;
+import forge.game.ability.ApiType;
 import forge.game.card.Card;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
+import forge.game.cost.Cost;
+import forge.game.cost.CostPartMana;
+import forge.game.mana.ManaConversionMatrix;
+import forge.game.mana.ManaCostBeingPaid;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 import forge.util.MyRandom;
+import forge.util.collect.FCollectionView;
 
 /** Mandatory scenario actions, with ordinary Forge casting/targeting and blocking. */
 public final class HordeController extends PlayerControllerAi {
@@ -50,6 +58,7 @@ public final class HordeController extends PlayerControllerAi {
     }
 
     boolean castWaveSpell(final Card card) {
+        if (rules.isClassic()) { return castClassicSpell(card); }
         final SpellAbility original = card.getFirstSpellAbility();
         if (original == null) { return false; }
         final SpellAbility spell = original.copyWithNoManaCost(getPlayer());
@@ -74,6 +83,42 @@ public final class HordeController extends PlayerControllerAi {
         return ComputerUtil.playStack(spell, getPlayer(), getGame());
     }
 
+    private boolean castClassicSpell(final Card card) {
+        final SpellAbility original = ClassicHordeDeck.MARKERS.contains(card.getName())
+                ? card.getSpellAbilities().stream().filter(sa -> sa.isSpell() && sa.getApi() == ApiType.Token).findFirst().orElse(null)
+                : card.getFirstSpellAbility();
+        if (original == null) { return false; }
+        final SpellAbility spell = original.copy();
+        spell.setActivatingPlayer(getPlayer());
+        spell.setCastFromPlayEffect(true);
+        return ClassicMana.withSupply(getPlayer(), rules.host(), spell.getPayCosts(), spell, false, () ->
+                (!spell.usesTargeting() || chooseTargetsFor(spell)) && spell.isTargetNumberValid()
+                        && ComputerUtil.playStack(spell, getPlayer(), getGame()));
+    }
+
+    @Override public boolean payManaCost(final ManaCost cost, final CostPartMana part, final SpellAbility ability,
+                                         final String prompt, final ManaConversionMatrix conversion, final boolean effect) {
+        if (!rules.isClassic()) { return super.payManaCost(cost, part, ability, prompt, conversion, effect); }
+        // The payment callback already received the adjusted ManaCost.
+        return ClassicMana.withMana(getPlayer(), rules.host(), cost, ability, effect, () ->
+                ComputerUtilMana.payManaCost(new ManaCostBeingPaid(cost), ability, getPlayer(), effect));
+    }
+
+    @Override public boolean payCombatCost(final Card card, final Cost cost, final SpellAbility ability, final String prompt) {
+        if (!rules.isClassic()) { return super.payCombatCost(card, cost, ability, prompt); }
+        return ClassicMana.withSupply(getPlayer(), rules.host(), cost, ability, true,
+                () -> super.payCombatCost(card, cost, ability, prompt));
+    }
+
+    @Override public boolean payCostToPreventEffect(final Cost cost, final SpellAbility ability, final boolean alreadyPaid,
+                                                    final FCollectionView<Player> payers) {
+        if (!rules.isClassic()) { return super.payCostToPreventEffect(cost, ability, alreadyPaid, payers); }
+        if (alreadyPaid) { return false; }
+        if (cost.isOnlyManaCost()) { return ClassicMana.payUnless(getPlayer(), rules.host(), cost, ability); }
+        return ClassicMana.withSupply(getPlayer(), rules.host(), cost, ability, true,
+                () -> super.payCostToPreventEffect(cost, ability, false, payers));
+    }
+
     @Override public void declareAttackers(final Player attacker, final Combat combat) {
         // Forge may retry a declaration after a restriction changes. Do not retain an invalid attempt.
         combat.clearAttackers();
@@ -84,9 +129,9 @@ public final class HordeController extends PlayerControllerAi {
         for (final Card card : creatures) {
             final List<GameEntity> defenders = new ArrayList<>();
             for (final GameEntity defender : CombatUtil.getAllPossibleDefenders(attacker)) {
-                // The horde has no mana economy. Do not declare attacks with unpaid taxes.
-                if (CombatUtil.canAttack(card, defender)
-                        && CombatUtil.getAttackCost(getGame(), card, defender) == null) { defenders.add(defender); }
+                if (!CombatUtil.canAttack(card, defender)) { continue; }
+                final Cost tax = CombatUtil.getAttackCost(getGame(), card, defender);
+                if (tax == null || (rules.isClassic() && tax.isOnlyManaCost())) { defenders.add(defender); }
             }
             if (!defenders.isEmpty()) {
                 combat.addAttacker(card, defenders.get(MyRandom.getRandom().nextInt(defenders.size())));

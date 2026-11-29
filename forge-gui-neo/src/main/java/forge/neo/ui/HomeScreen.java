@@ -2953,11 +2953,14 @@ et}) y no se tocan.
         }
         final Button off = new Button(NeoText.get("horde.off"));
         final Button zombie = new Button(NeoText.get("home.horde"));
+        final Button classic = new Button(NeoText.get("horde.classic"));
         final Button eldrazi = new Button(NeoText.get("horde.eldrazi"));
-        final HBox modes = new HBox(4, off, zombie, eldrazi);
+        final FlowPane modes = new FlowPane(4, 4, off, zombie, classic, eldrazi);
+        modes.setPrefWrapLength(290);
         modes.setId("home-horde");
-        for (final Button button : List.of(off, zombie, eldrazi)) { button.getStyleClass().add("segment"); }
+        for (final Button button : List.of(off, zombie, classic, eldrazi)) { button.getStyleClass().add("segment"); }
         zombie.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
+        classic.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.classic.tip")));
         eldrazi.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.eldrazi.tip")));
         final var size = new javafx.scene.control.ComboBox<Integer>();
         size.getItems().setAll(forge.neo.horde.HordeMode.DECK_SIZES);
@@ -2988,6 +2991,7 @@ et}) y no se tocan.
             final var mode = NeoSettings.hordeScenario();
             off.pseudoClassStateChanged(SELECTED, mode == null);
             zombie.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.ZOMBIE);
+            classic.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.CLASSIC);
             eldrazi.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.ELDRAZI);
             zombieOptions.setVisible(mode == HordeMode.Scenario.ZOMBIE);
             zombieOptions.setManaged(zombieOptions.isVisible());
@@ -3004,6 +3008,7 @@ et}) y no se tocan.
         };
         off.setOnAction(e -> pick.accept(null));
         zombie.setOnAction(e -> pick.accept(HordeMode.Scenario.ZOMBIE));
+        classic.setOnAction(e -> pick.accept(HordeMode.Scenario.CLASSIC));
         eldrazi.setOnAction(e -> pick.accept(HordeMode.Scenario.ELDRAZI));
         showMode.run();
         final VBox box = new VBox(4, modes, zombieOptions);
@@ -3012,7 +3017,9 @@ et}) y no se tocan.
     }
 
     private static String hordeTitle() {
-        return NeoText.get(NeoSettings.hordeScenario() == HordeMode.Scenario.ELDRAZI
+        final var scenario = NeoSettings.hordeScenario();
+        if (scenario == HordeMode.Scenario.CLASSIC) { return NeoText.get("horde.classic"); }
+        return NeoText.get(scenario == HordeMode.Scenario.ELDRAZI
                 ? "horde.eldrazi" : "home.horde");
     }
 
@@ -3444,7 +3451,9 @@ et}) y no se tocan.
 
         if (problem == null && NeoSettings.hordeEnabled(format)) {
             final var setup = NeoSettings.hordeSetup();
-            summary.setText(NeoText.get("home.horde.summary", selected.getName(),
+            summary.setText(setup.scenario() == HordeMode.Scenario.CLASSIC
+                    ? NeoText.get("home.horde.classic.summary", selected.getName(), setup.deckSize())
+                    : NeoText.get("home.horde.summary", selected.getName(),
                     NeoText.get(setup.health() == HordeMode.Health.LIFE
                             ? "home.horde.life" : "home.horde.deck"), setup.deckSize(), hordeTitle()));
         } else if (problem == null && twoHeaded()) {

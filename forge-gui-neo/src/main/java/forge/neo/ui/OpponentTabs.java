@@ -148,11 +148,14 @@ public class OpponentTabs extends HBox {
             return;
         }
 
+        final List<PlayerView> allPlayers = new java.util.ArrayList<>(opponents);
+        if (me != null) { allPlayers.add(me); }
         for (final PlayerView p : opponents) {
             final boolean ally = forge.neo.match.NeoTeams.isAlly(me, p);
             final boolean deckHealth = forge.neo.horde.HordeMode.usesDeckHealth(p);
             final Object health = deckHealth ? NeoText.get("horde.deckHealthCount", p.getZoneSize(ZoneType.Library))
-                    : p.getLife();
+                    : forge.neo.match.TableBinder.isClassicSharedLife(allPlayers, p)
+                            ? NeoText.get("horde.classic.sharedLifeCount", p.getLife()) : p.getLife();
             final Label tab = new Label(NeoText.get(ally ? "tabs.ally" : "tabs.opponent",
                     forge.neo.match.PlayerName.of(p), health,
                     p.getZoneSize(ZoneType.Battlefield)));

@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import forge.deck.Deck;
 import forge.game.Game;
-import forge.game.GameRules;
 import forge.game.GameStage;
 import forge.game.GameType;
 import forge.game.Match;
@@ -36,7 +35,7 @@ final class HordeGameFixture {
         }
         seats.add(HordeMode.hordeSeat(setup));
         seats = HordeMode.prepare(seats, setup);
-        game = new Match(new GameRules(GameType.Constructed), seats, "Horde engine test").createGame();
+        game = new Match(HordeMode.gameRules(GameType.Constructed, setup), seats, "Horde engine test").createGame();
         horde = player(3);
         rules = ((HordeController) horde.getController()).rules();
         for (int i = 0; i < seats.size(); i++) {

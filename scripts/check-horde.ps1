@@ -5,6 +5,7 @@ param(
     [string]$OutputDirectory,
     [switch]$SkipBuild,
     [switch]$Eldrazi,
+    [switch]$Classic,
     [switch]$Network,
     [switch]$LocalMatch
 )
@@ -42,7 +43,11 @@ $start.CreateNoWindow = $true
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 if ($Network -and $LocalMatch) { throw 'Choose either -Network or -LocalMatch' }
-$mainClass = if ($Eldrazi -and $Network) { 'forge.neo.net.EldraziLobbyNetworkTest' }
+if ($Eldrazi -and $Classic) { throw 'Choose either -Eldrazi or -Classic' }
+$mainClass = if ($Classic -and $Network) { 'forge.neo.net.ClassicLobbyNetworkTest' }
+             elseif ($Classic -and $LocalMatch) { 'forge.neo.match.ClassicLocalMatchTest' }
+             elseif ($Classic) { 'forge.neo.horde.ClassicEngineTest' }
+             elseif ($Eldrazi -and $Network) { 'forge.neo.net.EldraziLobbyNetworkTest' }
              elseif ($Eldrazi -and $LocalMatch) { 'forge.neo.match.EldraziLocalMatchTest' }
              elseif ($Eldrazi) { 'forge.neo.horde.EldraziEngineTest' }
              elseif ($Network) { 'forge.neo.net.HordeLobbyNetworkTest' }
@@ -64,6 +69,7 @@ $stdout = $stdoutTask.GetAwaiter().GetResult()
 $stderr = $stderrTask.GetAwaiter().GetResult()
 $logPrefix = if ($Network) { 'network' } elseif ($LocalMatch) { 'local' } else { 'test' }
 if ($Eldrazi) { $logPrefix = "eldrazi-$logPrefix" }
+if ($Classic) { $logPrefix = "classic-$logPrefix" }
 $stdout | Set-Content -LiteralPath (Join-Path $output "$logPrefix.stdout.log") -Encoding utf8
 $stderr | Set-Content -LiteralPath (Join-Path $output "$logPrefix.stderr.log") -Encoding utf8
 if ($process.ExitCode -ne 0) {

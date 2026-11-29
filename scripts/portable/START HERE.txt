@@ -16,8 +16,9 @@ structure intact. It keeps existing destination files at matching
 paths. Decks can be copied before the first launch.
 
 In the game, select Commander or a Constructed format and choose
-Zombie Apocalypse or Eldrazi Horde. Private-lobby players should
-use this same build. See ZOMBIE-APOCALYPSE.md and ELDRAZI-HORDE.md.
+Zombie Apocalypse, Eldrazi Horde or Classic Zombie Horde.
+Private-lobby players should use this same build. See
+ZOMBIE-APOCALYPSE.md, ELDRAZI-HORDE.md and CLASSIC-ZOMBIE-HORDE.md.
 
 The in-app official updater can replace app files with the stock game.
 Use a newer Horde package to update this edition.
