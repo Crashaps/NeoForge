@@ -11,6 +11,10 @@ $release = 'C:\Games\NeoForge-1.0.70'
 # Actual local game launch and real host/two-client transport, including rematch:
 ./scripts/check-horde.ps1 -SkipBuild -LocalMatch -Installation $release
 ./scripts/check-horde.ps1 -SkipBuild -Network -Installation $release
+# Eldrazi-specific engine, local and private-lobby checks:
+./scripts/check-horde.ps1 -SkipBuild -Eldrazi -Installation $release
+./scripts/check-horde.ps1 -SkipBuild -Eldrazi -LocalMatch -Installation $release
+./scripts/check-horde.ps1 -SkipBuild -Eldrazi -Network -Installation $release
 # Alternate installation/toolchain:
 ./scripts/check-horde.ps1 -Jdk C:/path/to/jdk -Installation C:/path/to/NeoForge
 ```

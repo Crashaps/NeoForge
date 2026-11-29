@@ -1570,9 +1570,10 @@ public final class NeoSettings {
         set(key, String.valueOf(value));
     }
 
-    /** Local Zombie Apocalypse setup; the horde health defaults to its deck. */
+    /** Local Horde setup. Existing enabled profiles default to Zombie Apocalypse. */
     public static final String HORDE_ENABLED = "horde.enabled";
     public static final String HORDE_HEALTH = "horde.health";
+    private static final String HORDE_SCENARIO = "horde.scenario";
     private static final String HORDE_DECK_SIZE = "horde.deckSize.";
 
     public static boolean hordeEnabled() {
@@ -1590,6 +1591,22 @@ public final class NeoSettings {
     }
 
     public static forge.neo.horde.HordeMode.Setup hordeSetup() {
+        return hordeScenario() == forge.neo.horde.HordeMode.Scenario.ELDRAZI
+                ? forge.neo.horde.HordeMode.Setup.eldrazi() : zombieHordeSetup();
+    }
+
+    public static forge.neo.horde.HordeMode.Scenario hordeScenario() {
+        if (!hordeEnabled()) { return null; }
+        return "ELDRAZI".equals(get(HORDE_SCENARIO, "ZOMBIE"))
+                ? forge.neo.horde.HordeMode.Scenario.ELDRAZI : forge.neo.horde.HordeMode.Scenario.ZOMBIE;
+    }
+
+    public static void setHordeScenario(final forge.neo.horde.HordeMode.Scenario scenario) {
+        setBool(HORDE_ENABLED, scenario != null);
+        if (scenario != null) { set(HORDE_SCENARIO, scenario.name()); }
+    }
+
+    public static forge.neo.horde.HordeMode.Setup zombieHordeSetup() {
         final var health = hordeHealth();
         final int fallback = forge.neo.horde.HordeMode.defaultDeckSize(health);
         final int saved = getInt(HORDE_DECK_SIZE + health.name(), fallback);

@@ -4,6 +4,7 @@ param(
     [string]$Installation = 'C:\Users\Crash\Downloads\neo-forge-win64\NeoForge',
     [string]$OutputDirectory,
     [switch]$SkipBuild,
+    [switch]$Eldrazi,
     [switch]$Network,
     [switch]$LocalMatch
 )
@@ -41,7 +42,12 @@ $start.CreateNoWindow = $true
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 if ($Network -and $LocalMatch) { throw 'Choose either -Network or -LocalMatch' }
-$mainClass = if ($Network) { 'forge.neo.net.HordeLobbyNetworkTest' } elseif ($LocalMatch) { 'forge.neo.match.HordeLocalMatchTest' } else { 'forge.neo.horde.HordeEngineTest' }
+$mainClass = if ($Eldrazi -and $Network) { 'forge.neo.net.EldraziLobbyNetworkTest' }
+             elseif ($Eldrazi -and $LocalMatch) { 'forge.neo.match.EldraziLocalMatchTest' }
+             elseif ($Eldrazi) { 'forge.neo.horde.EldraziEngineTest' }
+             elseif ($Network) { 'forge.neo.net.HordeLobbyNetworkTest' }
+             elseif ($LocalMatch) { 'forge.neo.match.HordeLocalMatchTest' }
+             else { 'forge.neo.horde.HordeEngineTest' }
 foreach ($arg in @('-Xmx3g', '--add-opens', 'java.base/java.util=ALL-UNNAMED', '-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', "-Duser.home=$profile", "-Dforge.assetsDir=$assets/", '-cp', $classPath, $mainClass)) { $start.ArgumentList.Add($arg) }
 $start.Environment['APPDATA'] = Join-Path $profile 'appdata'
 $start.Environment['LOCALAPPDATA'] = Join-Path $profile 'localappdata'
@@ -57,6 +63,7 @@ if (!$process.WaitForExit($deadline)) {
 $stdout = $stdoutTask.GetAwaiter().GetResult()
 $stderr = $stderrTask.GetAwaiter().GetResult()
 $logPrefix = if ($Network) { 'network' } elseif ($LocalMatch) { 'local' } else { 'test' }
+if ($Eldrazi) { $logPrefix = "eldrazi-$logPrefix" }
 $stdout | Set-Content -LiteralPath (Join-Path $output "$logPrefix.stdout.log") -Encoding utf8
 $stderr | Set-Content -LiteralPath (Join-Path $output "$logPrefix.stderr.log") -Encoding utf8
 if ($process.ExitCode -ne 0) {

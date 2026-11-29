@@ -8,6 +8,7 @@ import forge.deck.Deck;
 import forge.item.PaperCard;
 import forge.neo.NeoSettings;
 import forge.neo.NeoText;
+import forge.neo.horde.HordeMode;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -2307,7 +2308,7 @@ et}) y no se tocan.
             b.setOnAction(e -> pickOpponentDeck(index));
             opponentButtons.add(b);
             if (NeoSettings.hordeEnabled(format) && index == 2) {
-                b.setText(NeoText.get("home.horde"));
+                b.setText(hordeTitle());
                 b.setDisable(true);
                 row.getChildren().add(seat(b, teamBox(3)));
                 continue;
@@ -2572,7 +2573,7 @@ et}) y no se tocan.
     private void refreshOpponentLabels() {
         for (int i = 0; i < opponentButtons.size(); i++) {
             if (NeoSettings.hordeEnabled(format) && i == 2) {
-                opponentButtons.get(i).setText(NeoText.get("home.horde"));
+                opponentButtons.get(i).setText(hordeTitle());
                 continue;
             }
             final Deck d = i < opponentDecks.size() ? opponentDecks.get(i) : null;
@@ -2950,21 +2951,23 @@ et}) y no se tocan.
             unavailable.setManaged(false);
             return unavailable;
         }
-        final Button enabled = new Button(NeoText.get("home.horde"));
-        enabled.setId("home-horde");
-        enabled.getStyleClass().add("segment");
-        enabled.pseudoClassStateChanged(SELECTED, NeoSettings.hordeEnabled(format));
-        enabled.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
+        final Button off = new Button(NeoText.get("horde.off"));
+        final Button zombie = new Button(NeoText.get("home.horde"));
+        final Button eldrazi = new Button(NeoText.get("horde.eldrazi"));
+        final HBox modes = new HBox(4, off, zombie, eldrazi);
+        modes.setId("home-horde");
+        for (final Button button : List.of(off, zombie, eldrazi)) { button.getStyleClass().add("segment"); }
+        zombie.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
+        eldrazi.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.eldrazi.tip")));
         final var size = new javafx.scene.control.ComboBox<Integer>();
         size.getItems().setAll(forge.neo.horde.HordeMode.DECK_SIZES);
-        size.setValue(NeoSettings.hordeSetup().deckSize());
+        size.setValue(NeoSettings.zombieHordeSetup().deckSize());
         final Label sizeCaption = new Label(NeoText.get("horde.deckSize"));
         sizeCaption.setLabelFor(size);
         final HBox sizeRow = new HBox(6, sizeCaption, size);
         sizeRow.setAlignment(Pos.CENTER_LEFT);
-        sizeRow.setDisable(!NeoSettings.hordeEnabled(format));
         size.setOnAction(e -> {
-            if (size.getValue() != null && size.getValue() != NeoSettings.hordeSetup().deckSize()) {
+            if (size.getValue() != null && size.getValue() != NeoSettings.zombieHordeSetup().deckSize()) {
                 NeoSettings.setHordeDeckSize(size.getValue());
                 NeoSettings.save();
                 updateSummary();
@@ -2976,29 +2979,41 @@ et}) y no se tocan.
                         ? "home.horde.life" : "home.horde.deck"), value -> {
                     NeoSettings.set(NeoSettings.HORDE_HEALTH,
                             NeoText.get("home.horde.life").equals(value) ? "LIFE" : "DECK");
-                    size.setValue(NeoSettings.hordeSetup().deckSize());
+                    size.setValue(NeoSettings.zombieHordeSetup().deckSize());
                     NeoSettings.save();
                     updateSummary();
                 });
-        health.setDisable(!NeoSettings.hordeEnabled(format));
-        enabled.setOnAction(e -> {
-            final boolean on = !NeoSettings.hordeEnabled(format);
-            NeoSettings.setBool(NeoSettings.HORDE_ENABLED, on);
-            if (on) {
-                enforceHordeSetup();
-            }
+        final VBox zombieOptions = new VBox(4, health, sizeRow);
+        final Runnable showMode = () -> {
+            final var mode = NeoSettings.hordeScenario();
+            off.pseudoClassStateChanged(SELECTED, mode == null);
+            zombie.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.ZOMBIE);
+            eldrazi.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.ELDRAZI);
+            zombieOptions.setVisible(mode == HordeMode.Scenario.ZOMBIE);
+            zombieOptions.setManaged(zombieOptions.isVisible());
+        };
+        final java.util.function.Consumer<HordeMode.Scenario> pick = mode -> {
+            NeoSettings.setHordeScenario(mode);
+            if (mode != null) { enforceHordeSetup(); }
             NeoSettings.save();
-            enabled.pseudoClassStateChanged(SELECTED, on);
-            health.setDisable(!on);
-            sizeRow.setDisable(!on);
+            showMode.run();
             refreshVariantButtons();
             refreshHordeControls();
             rebuildOpponentRow();
             updateSummary();
-        });
-        final VBox box = new VBox(4, enabled, health, sizeRow);
+        };
+        off.setOnAction(e -> pick.accept(null));
+        zombie.setOnAction(e -> pick.accept(HordeMode.Scenario.ZOMBIE));
+        eldrazi.setOnAction(e -> pick.accept(HordeMode.Scenario.ELDRAZI));
+        showMode.run();
+        final VBox box = new VBox(4, modes, zombieOptions);
         box.setAlignment(Pos.CENTER_LEFT);
         return box;
+    }
+
+    private static String hordeTitle() {
+        return NeoText.get(NeoSettings.hordeScenario() == HordeMode.Scenario.ELDRAZI
+                ? "horde.eldrazi" : "home.horde");
     }
 
     private void enforceHordeSetup() {
@@ -3401,7 +3416,7 @@ et}) y no se tocan.
                     : NeoText.get("home.summary.random", format.getLabel(), randomPoolName(), n,
                             opponents + 1, LookScreen.aiSummary(aiProfile, opponents))
                             // Two-Headed Giant tambien con mazo al azar.
-                            + (NeoSettings.hordeEnabled(format) ? "  ·  " + NeoText.get("home.horde")
+                            + (NeoSettings.hordeEnabled(format) ? "  ·  " + hordeTitle()
                                     : twoHeaded() ? "  \u00b7  " + NeoText.get("home.2hg") : ""));
             summary.pseudoClassStateChanged(INVALID, n == 0 || noTeams);
             play.setDisable(n == 0 || noTeams);
@@ -3428,9 +3443,10 @@ et}) y no se tocan.
         }
 
         if (problem == null && NeoSettings.hordeEnabled(format)) {
+            final var setup = NeoSettings.hordeSetup();
             summary.setText(NeoText.get("home.horde.summary", selected.getName(),
-                    NeoText.get(NeoSettings.hordeHealth() == forge.neo.horde.HordeMode.Health.LIFE
-                            ? "home.horde.life" : "home.horde.deck"), NeoSettings.hordeSetup().deckSize()));
+                    NeoText.get(setup.health() == HordeMode.Health.LIFE
+                            ? "home.horde.life" : "home.horde.deck"), setup.deckSize(), hordeTitle()));
         } else if (problem == null && twoHeaded()) {
             summary.setText(NeoText.get("home.summary.2hg",
                     format.getLabel(), selected.getName(), DeckTile.totalCards(selected),

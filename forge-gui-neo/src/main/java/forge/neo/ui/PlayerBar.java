@@ -5,9 +5,12 @@ import java.util.List;
 
 import forge.card.mana.ManaAtom;
 import forge.neo.NeoText;
+import forge.neo.horde.HordeMode;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -38,6 +41,8 @@ public class PlayerBar extends HBox {
     private final Label commanderName = new Label();
     private final Label life = new Label("40");
     private final Label lifeCaption = new Label(NeoText.get("bar.life"));
+    private final Label eldraziProgress = new Label();
+    private final Button balanceRewards = new Button();
     private boolean deckHealth;
     private final Label hand = new Label();
     private final Label library = new Label();
@@ -261,7 +266,15 @@ public class PlayerBar extends HBox {
         playerCounters.setVisible(false);
         playerCounters.setManaged(false);
 
-        final VBox info = new VBox(4, nameRow, zones, playerCounters);
+        eldraziProgress.getStyleClass().add("caption");
+        eldraziProgress.setMinWidth(0);
+        eldraziProgress.setVisible(false);
+        eldraziProgress.managedProperty().bind(eldraziProgress.visibleProperty());
+        balanceRewards.setVisible(false);
+        balanceRewards.managedProperty().bind(balanceRewards.visibleProperty());
+        balanceRewards.setTooltip(new Tooltip(NeoText.get("horde.eldrazi.rewards.tip")));
+        balanceRewards.setOnMouseClicked(e -> e.consume());
+        final VBox info = new VBox(4, nameRow, zones, playerCounters, eldraziProgress, balanceRewards);
         info.setAlignment(Pos.CENTER_LEFT);
         this.nameRow = nameRow;
         this.zones = zones;
@@ -841,6 +854,28 @@ public class PlayerBar extends HBox {
      */
     public void setLife(final int v) {
         setHealth(v, false);
+    }
+
+    static String eldraziStatusText(final HordeMode.EldraziStatus status) {
+        return NeoText.get("horde.eldrazi.status", status.breaches(), status.breachRemaining(),
+                status.balanceRemaining());
+    }
+
+    public void setEldraziProgress(final HordeMode.EldraziStatus status) {
+        eldraziProgress.setVisible(status != null);
+        final String text = status == null ? "" : eldraziStatusText(status);
+        if (!text.equals(eldraziProgress.getText())) {
+            eldraziProgress.setText(text);
+            eldraziProgress.setTooltip(text.isEmpty() ? null : new Tooltip(text));
+        }
+    }
+
+    /** A direct route to the normal exile viewer from the survivor's own bar. */
+    public void setBalanceRewards(final int count, final Runnable open) {
+        final boolean shown = count > 0 && open != null;
+        balanceRewards.setVisible(shown);
+        balanceRewards.setText(shown ? NeoText.get("horde.eldrazi.rewardCount", count) : "");
+        balanceRewards.setOnAction(shown ? e -> open.run() : null);
     }
 
     public void setHealth(final int v, final boolean useDeckHealth) {

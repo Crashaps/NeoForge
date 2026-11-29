@@ -1,5 +1,9 @@
 package forge.neo.net;
 
+import java.util.List;
+
+import forge.game.GameView;
+import forge.game.event.GameEvent;
 import forge.gamemodes.net.server.RemoteClient;
 import forge.gamemodes.net.server.RemoteClientGuiGame;
 import forge.gui.control.GameEventForwarder;
@@ -35,6 +39,28 @@ public class SafeRemoteGuiGame extends RemoteClientGuiGame {
 
     public SafeRemoteGuiGame(final RemoteClient client) {
         super(client);
+    }
+
+    // An input reply can flush a view while the game thread sends an event batch.
+    // Serialize both paths for this client so the delta manager has one writer.
+    @Override public synchronized void updateGameView() {
+        super.updateGameView();
+    }
+
+    @Override public synchronized void handleGameEvents(final List<GameEvent> events) {
+        super.handleGameEvents(events);
+    }
+
+    @Override public synchronized void setGameView(final GameView view) {
+        super.setGameView(view);
+    }
+
+    @Override public synchronized void openView(final forge.trackable.TrackableCollection<forge.game.player.PlayerView> players) {
+        super.openView(players);
+    }
+
+    @Override public synchronized void setResyncPending() {
+        super.setResyncPending();
     }
 
     /** Y el "Esperando acciones" que Forge no llega a mandar: ver {@link WaitingPrompt}. */

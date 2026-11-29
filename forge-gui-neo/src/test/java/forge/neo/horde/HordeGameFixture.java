@@ -25,12 +25,15 @@ final class HordeGameFixture {
     final Player horde;
     final HordeRules rules;
     HordeGameFixture(HordeMode.Health health) {
+        this(new HordeMode.Setup(health, HordeMode.defaultDeckSize(health)));
+    }
+
+    HordeGameFixture(HordeMode.Setup setup) {
         for (int i = 0; i < 3; i++) {
             Deck deck = new Deck("Survivor " + i);
             deck.getMain().add(FModel.getMagicDb().getCommonCards().getCard("Swamp"), 60);
             seats.add(new RegisteredPlayer(deck).setPlayer(GamePlayerUtil.createAiPlayer("Survivor " + i)));
         }
-        final var setup = new HordeMode.Setup(health, HordeMode.defaultDeckSize(health));
         seats.add(HordeMode.hordeSeat(setup));
         seats = HordeMode.prepare(seats, setup);
         game = new Match(new GameRules(GameType.Constructed), seats, "Horde engine test").createGame();

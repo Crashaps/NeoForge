@@ -48,14 +48,23 @@ public final class HordeLobby {
     private static HordeMode.Setup parseSetup(final String profile) {
         if (profile == null) { return null; }
         final String[] parts = profile.substring(PROFILE.length()).split(":", -1);
-        if (parts.length != 4 || !RULES.equals(parts[3])) { return null; }
-        try { return new HordeMode.Setup(HordeMode.Health.valueOf(parts[0]), Integer.parseInt(parts[1])); }
-        catch (final IllegalArgumentException e) { return null; }
+        // Keep the established Zombie v2 profile unchanged for existing clients.
+        final boolean eld = parts.length == 5 && "ELDRAZI".equals(parts[0]);
+        if (!eld && parts.length != 4) { return null; }
+        final var scenario = eld ? HordeMode.Scenario.ELDRAZI : HordeMode.Scenario.ZOMBIE;
+        final int offset = eld ? 1 : 0;
+        if (!HordeMode.rulesVersion(scenario).equals(parts[offset + 3])) { return null; }
+        try {
+            return new HordeMode.Setup(HordeMode.Health.valueOf(parts[offset]),
+                    Integer.parseInt(parts[offset + 1]), scenario);
+        } catch (final IllegalArgumentException e) {
+            return null;
+        }
     }
 
     public static synchronized void configure(final GameLobby lobby, final HordeMode.Setup setup) {
         if (!(lobby instanceof ServerGameLobby) || lobby.isMatchActive()) {
-            throw new IllegalStateException("Only the idle host can configure Zombie Apocalypse");
+            throw new IllegalStateException("Only the idle host can configure Horde mode");
         }
         final State current = STATES.get(lobby);
         if (setup == null && !enabled(lobby) && current == null) { return; }
@@ -64,7 +73,7 @@ public final class HordeLobby {
         for (int i = 3; i < lobby.getNumberOfSlots(); i++) {
             final LobbySlotType type = lobby.getSlot(i).getType();
             if (type == LobbySlotType.REMOTE || type == LobbySlotType.LOCAL) {
-                throw new IllegalStateException("Zombie Apocalypse needs three survivor seats; a guest occupies seat " + (i + 1));
+                throw new IllegalStateException("Horde mode needs three survivor seats; a guest occupies seat " + (i + 1));
             }
         }
         if (setup != null && (!HordeMode.appliesTo(NeoLobby.formatOf(lobby)) || NeoNetEvent.isLimited(lobby))) {
@@ -92,8 +101,8 @@ public final class HordeLobby {
         while (lobby.getNumberOfSlots() < 4) { lobby.addSlot(); }
         final LobbySlot horde = lobby.getSlot(3);
         horde.setType(LobbySlotType.AI);
-        horde.setName("Zombie Horde");
-        horde.setAiProfile(PROFILE + setup.health().name() + ":pending");
+        horde.setName(setup.scenario() == HordeMode.Scenario.ELDRAZI ? "Eldrazi Horde" : "Zombie Horde");
+        horde.setAiProfile(PROFILE + "pending");
         horde.setDeck(null);
         for (int i = 0; i < 4; i++) {
             lobby.getSlot(i).setTeam(i == 3 ? 1 : 0);
@@ -122,8 +131,10 @@ public final class HordeLobby {
         final String roster = roster(lobby);
         if (!roster.equals(state.roster)) {
             state.roster = roster;
-            state.config = PROFILE + state.setup.health().name() + ":" + state.setup.deckSize()
-                    + ":" + UUID.randomUUID() + ":" + RULES;
+            final var scenario = state.setup.scenario();
+            state.config = PROFILE + (scenario == HordeMode.Scenario.ELDRAZI ? "ELDRAZI:" : "")
+                    + state.setup.health().name() + ":" + state.setup.deckSize()
+                    + ":" + UUID.randomUUID() + ":" + HordeMode.rulesVersion(scenario);
             state.acknowledgements.clear();
             lobby.getSlot(3).setAiProfile(state.config);
             lobby.setData(lobby.getData());
@@ -153,26 +164,26 @@ public final class HordeLobby {
 
     public static synchronized String launchProblem(final GameLobby lobby) {
         if (!enabled(lobby)) {
-            return STATES.containsKey(lobby) ? "Zombie Apocalypse requires a locked fourth Horde seat" : null;
+            return STATES.containsKey(lobby) ? "Horde mode requires a locked fourth Horde seat" : null;
         }
         sync(lobby);
         final State state = STATES.get(lobby);
-        if (state == null) { return "Zombie Apocalypse must be configured by this host"; }
-        if (!state.config.equals(lobby.getSlot(3).getAiProfile())) { return "Zombie Apocalypse configuration has changed"; }
+        if (state == null) { return "Horde mode must be configured by this host"; }
+        if (!state.config.equals(lobby.getSlot(3).getAiProfile())) { return "Horde mode configuration has changed"; }
         for (final forge.game.GameType variant : NeoLobby.variants(lobby)) {
             if (variant != forge.game.GameType.Commander && variant != forge.game.GameType.Constructed) {
-                return "Zombie Apocalypse requires separate survivor turns without other variants";
+                return "Horde mode requires separate survivor turns without other variants";
             }
         }
         if (NeoLobby.archenemyOf(lobby) != NeoLobby.Archenemy.OFF || NeoLobby.planechaseOn(lobby)
                 || NeoNetEvent.isLimited(lobby) || !HordeMode.appliesTo(NeoLobby.formatOf(lobby))) {
-            return "Zombie Apocalypse requires Commander or Constructed without other variants";
+            return "Horde mode requires Commander or Constructed without other variants";
         }
         for (int i = 0; i < 3; i++) {
             final LobbySlot slot = lobby.getSlot(i);
-            if (slot.getType() == LobbySlotType.OPEN) { return "Zombie Apocalypse requires exactly three survivors"; }
+            if (slot.getType() == LobbySlotType.OPEN) { return "Horde mode requires exactly three survivors"; }
             if (slot.getType() == LobbySlotType.REMOTE && !state.config.equals(state.acknowledgements.get(i))) {
-                return "Waiting for Zombie Apocalypse rules acknowledgement from " + slot.getName();
+                return "Waiting for Horde rules acknowledgement from " + slot.getName();
             }
         }
         return null;
@@ -186,7 +197,7 @@ public final class HordeLobby {
         Deck scaffold = null;
         for (int i = 0; i < 3 && scaffold == null; i++) { scaffold = lobby.getSlot(i).getDeck(); }
         if (scaffold == null) { throw new IllegalStateException("Choose survivor decks first"); }
-        lobby.getSlot(3).setDeck((Deck) scaffold.copyTo("Zombie Horde (lobby validation)"));
+        lobby.getSlot(3).setDeck((Deck) scaffold.copyTo(lobby.getSlot(3).getName() + " (lobby validation)"));
     }
 
     static synchronized HordeMode.Setup matchSetup() {

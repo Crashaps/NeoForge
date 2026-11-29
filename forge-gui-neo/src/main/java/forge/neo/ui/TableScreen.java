@@ -3638,10 +3638,18 @@ public class TableScreen extends Pane {
                 cards.add(cv);
             }
         }
-        menuOverlay.show(new ZoneViewer(forge.neo.match.PlayerName.of(owner), zone, cards,
+        showZoneCards(owner, zone, cards, null);
+    }
+
+    /** Show a subset of a public zone through the ordinary inspect, target and cast flow. */
+    public void showZoneCards(final PlayerView owner, final forge.game.zone.ZoneType zone,
+                              final List<CardView> cards, final String heading) {
+        final ZoneViewer viewer = new ZoneViewer(forge.neo.match.PlayerName.of(owner), zone, cards,
                 mayView, cardWidth * 1.15, selectable, playableOutside, this::pickedInZone,
                 menuOverlay::hide).letTry(tryOutside, this::pickedInZone)
-                .markPicked(cv -> highlighted != null && highlighted.test(cv)));
+                .markPicked(cv -> highlighted != null && highlighted.test(cv));
+        if (heading != null) { viewer.setHeading(heading); }
+        menuOverlay.show(viewer);
         gesture(Gesture.ZONE_OPEN);
     }
 

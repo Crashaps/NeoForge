@@ -21,10 +21,10 @@ public final class HordeController extends PlayerControllerAi {
     private final HordeRules rules;
 
     public HordeController(final Game game, final Player player, final LobbyPlayer lobby,
-                           final HordeMode.Health health) {
+                           final HordeMode.Setup setup) {
         super(game, player, lobby);
         rules = player.getController() instanceof HordeController existing
-                ? existing.rules() : new HordeRules(game, player, health);
+                ? existing.rules() : new HordeRules(game, player, setup);
     }
 
     public HordeRules rules() { return rules; }
@@ -55,6 +55,13 @@ public final class HordeController extends PlayerControllerAi {
         final SpellAbility spell = original.copyWithNoManaCost(getPlayer());
         if (spell == null) { return false; }
         spell.setActivatingPlayer(getPlayer());
+        if (rules.isEldrazi()) {
+            // The curated creatures have no cast targets, but may have separate cast triggers.
+            // The wave supplies casting permission, while Forge still checks costs and the stack.
+            spell.setCastFromPlayEffect(true);
+            if (spell.usesTargeting() && !chooseTargetsFor(spell)) { return false; }
+            return spell.isTargetNumberValid() && ComputerUtil.playStack(spell, getPlayer(), getGame());
+        }
         // Curated removal has one opposing permanent target. Stock mandatory AI targeting
         // falls back to destroying its own creatures, which is not a horde wave choice.
         final List<Card> legal = new ArrayList<>();

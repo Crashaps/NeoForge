@@ -298,7 +298,7 @@ public final class HordeLobbyNetworkTest {
         guest.close();
     }
 
-    private static Deck legalDeck() {
+    static Deck legalDeck() {
         final Deck deck = new Deck("Headless Commander fixture");
         deck.getOrCreate(forge.deck.DeckSection.Main).add(FModel.getMagicDb().getCommonCards().getCard("Plains"), 99);
         deck.getOrCreate(forge.deck.DeckSection.Commander).add(FModel.getMagicDb().getCommonCards().getCard("Isamaru, Hound of Konda"), 1);
@@ -308,12 +308,12 @@ public final class HordeLobbyNetworkTest {
     private static void command(final FServerManager server, final String command) {
         server.broadcast(new MessageEvent(COMMAND + command + "]"));
     }
-    private static void await(final BooleanSupplier condition, final int seconds) throws Exception {
+    static void await(final BooleanSupplier condition, final int seconds) throws Exception {
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         while (!condition.getAsBoolean() && System.nanoTime() < deadline) { Thread.sleep(25); }
         check("condition within " + seconds + " seconds", condition.getAsBoolean());
     }
-    private static void check(final String claim, final boolean value) {
+    static void check(final String claim, final boolean value) {
         if (!value) { throw new AssertionError(claim); }
         System.out.println("PASS " + claim);
     }

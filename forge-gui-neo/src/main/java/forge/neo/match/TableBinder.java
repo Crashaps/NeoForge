@@ -357,6 +357,7 @@ public class TableBinder {
         }
 
         table.setOpponents(seats > 1 ? seated : opponents, top, gv.getPlayerTurn(), bottom);
+        applyBalanceRewards(gv, bottom, opponents);
         // Donde estaba cada equipo o aura ANTES de recolocar (attachmentsMoved).
         table.noteAttachmentsBefore();
 
@@ -910,6 +911,42 @@ public class TableBinder {
     /** Solo pruebas: a quien ya se ha puesto a "pensar" (-Dneo.aiThinkTest). */
     private final java.util.Set<Integer> thinkTested = new java.util.HashSet<>();
 
+    private void applyBalanceRewards(final GameView game, final PlayerView survivor,
+                                     final List<PlayerView> opponents) {
+        final var bar = table.getSelfBar();
+        if (matchUi == null || !matchUi.canBrowseBalanceRewards() || game.isGameOver() || survivor.getHasLost()) {
+            bar.setBalanceRewards(0, null);
+            return;
+        }
+        for (final PlayerView opponent : opponents) {
+            if (forge.neo.horde.HordeMode.eldraziStatus(opponent) == null) { continue; }
+            final int count = balanceRewards(opponent, survivor).size();
+            bar.setBalanceRewards(count, () -> {
+                // Recheck the grants and perspective at click time: hot seat may have handed over.
+                final var cards = gameView == game && !game.isGameOver()
+                        && bottomNow != null && bottomNow.getId() == survivor.getId()
+                        ? balanceRewards(opponent, survivor) : List.<CardView>of();
+                if (!cards.isEmpty()) {
+                    table.showZoneCards(opponent, ZoneType.Exile, cards,
+                            forge.neo.NeoText.get("horde.eldrazi.rewards"));
+                }
+            });
+            return;
+        }
+        bar.setBalanceRewards(0, null);
+    }
+
+    private static List<CardView> balanceRewards(final PlayerView horde, final PlayerView survivor) {
+        final List<CardView> result = new ArrayList<>();
+        final var exile = horde.getCards(ZoneType.Exile);
+        if (exile != null) {
+            for (final CardView card : exile) {
+                if (forge.neo.horde.EldraziBalance.isRewardFor(card, survivor)) { result.add(card); }
+            }
+        }
+        return result;
+    }
+
     private void applyPlayer(final GameView gv, final PlayerView p, final int seat) {
         final boolean opponent = seat >= 0;
         final var bar = opponent ? table.opponentBar(seat) : table.getSelfBar();
@@ -935,6 +972,7 @@ public class TableBinder {
         bar.setCommanderNames(commanderNames(p));
         final boolean deckHealth = forge.neo.horde.HordeMode.usesDeckHealth(p);
         bar.setHealth(deckHealth ? p.getZoneSize(ZoneType.Library) : p.getLife(), deckHealth);
+        bar.setEldraziProgress(forge.neo.horde.HordeMode.eldraziStatus(p));
         // En Two-Headed Giant el turno es del equipo: se encienden los dos.
         bar.setActiveTurn(p.sharesTeamWith(gv.getPlayerTurn()));
         // Por equipos, el de tu lado se sienta arriba como un rival mas: la

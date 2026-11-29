@@ -12,7 +12,9 @@ import forge.gamemodes.net.ChatMessage;
 import forge.gamemodes.net.event.UpdateLobbyPlayerEvent;
 import forge.gui.GuiBase;
 import forge.interfaces.IPlayerChangeListener;
+import forge.neo.NeoSettings;
 import forge.neo.NeoText;
+import forge.neo.horde.HordeMode;
 import forge.neo.match.NeoFormat;
 import forge.neo.net.NeoLobby;
 import forge.neo.net.NeoOnline;
@@ -284,54 +286,81 @@ public class LobbyScreen extends BorderPane
     }
 
     private Region hordeRow() {
-        final HBox row = new HBox(8, new Label(NeoText.get("horde.title")));
-        row.setAlignment(Pos.CENTER_LEFT);
+        final HBox modes = new HBox(8, new Label(NeoText.get("horde.mode")));
+        modes.setAlignment(Pos.CENTER_LEFT);
         final Button off = new Button(NeoText.get("horde.off"));
+        final Button zombie = new Button(NeoText.get("horde.title"));
+        final Button eldrazi = new Button(NeoText.get("horde.eldrazi"));
+        zombie.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
+        eldrazi.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.eldrazi.tip")));
         final Button deck = new Button(NeoText.get("horde.health.deck"));
         final Button life = new Button(NeoText.get("horde.health.life"));
         final var size = new javafx.scene.control.ComboBox<Integer>();
-        size.getItems().setAll(forge.neo.horde.HordeMode.DECK_SIZES);
+        size.getItems().setAll(HordeMode.DECK_SIZES);
         final Label sizeCaption = new Label(NeoText.get("horde.deckSize"));
         sizeCaption.setLabelFor(size);
+        final HBox zombieOptions = new HBox(8, deck, life, sizeCaption, size);
+        zombieOptions.setAlignment(Pos.CENTER_LEFT);
         off.setOnAction(e -> chooseHorde(null));
-        deck.setOnAction(e -> chooseHordeHealth(forge.neo.horde.HordeMode.Health.DECK));
-        life.setOnAction(e -> chooseHordeHealth(forge.neo.horde.HordeMode.Health.LIFE));
-        size.setOnAction(e -> {
-            final var setup = forge.neo.net.HordeLobby.setup(lobby);
-            if (setup != null && size.getValue() != null && size.getValue() != setup.deckSize()) {
-                chooseHorde(new forge.neo.horde.HordeMode.Setup(setup.health(), size.getValue()));
+        zombie.setOnAction(e -> {
+            final var current = forge.neo.net.HordeLobby.setup(lobby);
+            if (current == null || current.scenario() != HordeMode.Scenario.ZOMBIE) {
+                chooseHorde(lastZombieSetup == null ? NeoSettings.zombieHordeSetup() : lastZombieSetup);
             }
         });
-        if (host) { row.getChildren().addAll(off, deck, life, sizeCaption, size); }
+        eldrazi.setOnAction(e -> chooseHorde(HordeMode.Setup.eldrazi()));
+        deck.setOnAction(e -> chooseHordeHealth(HordeMode.Health.DECK));
+        life.setOnAction(e -> chooseHordeHealth(HordeMode.Health.LIFE));
+        size.setOnAction(e -> {
+            final var setup = forge.neo.net.HordeLobby.setup(lobby);
+            if (setup != null && setup.scenario() == HordeMode.Scenario.ZOMBIE
+                    && size.getValue() != null && size.getValue() != setup.deckSize()) {
+                chooseHorde(new HordeMode.Setup(setup.health(), size.getValue()));
+            }
+        });
+        if (host) { modes.getChildren().addAll(off, zombie, eldrazi); }
         final Label selected = new Label();
         selected.setWrapText(true);
-        row.getChildren().add(selected);
+        final VBox row = new VBox(5, modes, selected, zombieOptions);
         hordeRefresh = () -> {
             final GameLobby l = lobby;
             final var setup = forge.neo.net.HordeLobby.setup(l);
-            final var health = setup == null ? null : setup.health();
+            final var scenario = setup == null ? null : setup.scenario();
+            final boolean zombies = scenario == HordeMode.Scenario.ZOMBIE;
             final boolean allowed = l != null && !l.isMatchActive()
-                    && !forge.neo.net.NeoNetEvent.isLimited(l) && forge.neo.horde.HordeMode.appliesTo(format);
-            off.setDisable(!allowed); deck.setDisable(!allowed); life.setDisable(!allowed);
-            size.setDisable(!allowed || setup == null);
-            size.setValue(setup == null ? null : setup.deckSize());
-            off.pseudoClassStateChanged(SELECTED, health == null);
-            deck.pseudoClassStateChanged(SELECTED, health == forge.neo.horde.HordeMode.Health.DECK);
-            life.pseudoClassStateChanged(SELECTED, health == forge.neo.horde.HordeMode.Health.LIFE);
-            selected.setText(setup == null
-                    ? (forge.neo.net.HordeLobby.enabled(l) ? NeoText.get("horde.lobby.update") : "")
-                    : NeoText.get("horde.lobby.rules") + " · "
-                    + NeoText.get(health == forge.neo.horde.HordeMode.Health.DECK ? "horde.health.deck" : "horde.health.life")
-                    + " · " + NeoText.get("horde.cardCount", setup.deckSize()));
+                    && !forge.neo.net.NeoNetEvent.isLimited(l) && HordeMode.appliesTo(format);
+            off.setDisable(l == null || l.isMatchActive());
+            zombie.setDisable(!allowed);
+            eldrazi.setDisable(!allowed);
+            zombieOptions.setDisable(!allowed || !zombies);
+            zombieOptions.setVisible(host && zombies);
+            zombieOptions.setManaged(zombieOptions.isVisible());
+            size.setValue(zombies ? setup.deckSize() : null);
+            off.pseudoClassStateChanged(SELECTED, !forge.neo.net.HordeLobby.enabled(l));
+            zombie.pseudoClassStateChanged(SELECTED, zombies);
+            eldrazi.pseudoClassStateChanged(SELECTED, scenario == HordeMode.Scenario.ELDRAZI);
+            deck.pseudoClassStateChanged(SELECTED, zombies && setup.health() == HordeMode.Health.DECK);
+            life.pseudoClassStateChanged(SELECTED, zombies && setup.health() == HordeMode.Health.LIFE);
+            final String summary;
+            if (setup == null) {
+                summary = forge.neo.net.HordeLobby.enabled(l) ? NeoText.get("horde.lobby.update") : "";
+            } else {
+                summary = NeoText.get(zombies ? "horde.title" : "horde.eldrazi") + " · "
+                        + NeoText.get(setup.health() == HordeMode.Health.DECK ? "horde.health.deck" : "horde.health.life")
+                        + " · " + NeoText.get("horde.cardCount", setup.deckSize());
+            }
+            selected.setText(summary);
+            selected.setManaged(!summary.isEmpty());
         };
         return row;
     }
 
     private Runnable hordeRefresh;
+    private HordeMode.Setup lastZombieSetup;
 
     private void chooseHordeHealth(final forge.neo.horde.HordeMode.Health health) {
         final var current = forge.neo.net.HordeLobby.setup(lobby);
-        if (current == null || current.health() != health) {
+        if (current != null && current.scenario() == HordeMode.Scenario.ZOMBIE && current.health() != health) {
             chooseHorde(new forge.neo.horde.HordeMode.Setup(health, forge.neo.horde.HordeMode.defaultDeckSize(health)));
         }
     }
@@ -340,6 +369,7 @@ public class LobbyScreen extends BorderPane
         if (!host || lobby == null) { return; }
         try {
             forge.neo.net.HordeLobby.configure(lobby, setup);
+            if (setup != null && setup.scenario() == HordeMode.Scenario.ZOMBIE) { lastZombieSetup = setup; }
             refresh();
         } catch (final IllegalStateException e) { setNotice(e.getMessage()); }
     }
@@ -1518,7 +1548,9 @@ public class LobbyScreen extends BorderPane
         row.setPadding(new Insets(10, 14, 10, 14));
 
         if (forge.neo.net.HordeLobby.enabled(l) && index == 3) {
-            who.setText(NeoText.get("horde.title"));
+            final var setup = forge.neo.net.HordeLobby.setup(l);
+            who.setText(NeoText.get(setup == null ? "horde.mode" : setup.scenario() == HordeMode.Scenario.ELDRAZI
+                    ? "horde.eldrazi" : "horde.title"));
             kind.setText(NeoText.get("horde.lobby.locked"));
             return row;
         }

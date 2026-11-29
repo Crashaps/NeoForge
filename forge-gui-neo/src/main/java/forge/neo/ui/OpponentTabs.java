@@ -112,6 +112,8 @@ public class OpponentTabs extends HBox {
         final List<String> tips = new java.util.ArrayList<>(3);
         if (on) { tips.add(NeoText.get("tabs.pickable")); }
         if (forge.neo.horde.HordeMode.usesDeckHealth(p)) { tips.add(NeoText.get("horde.health.tip")); }
+        final var eldrazi = forge.neo.horde.HordeMode.eldraziStatus(p);
+        if (eldrazi != null) { tips.add(PlayerBar.eldraziStatusText(eldrazi)); }
         if (hand != null) { tips.add(hand.toString()); }
         final String tip = tips.isEmpty() ? null : String.join("\n", tips);
         if (tip == null) {

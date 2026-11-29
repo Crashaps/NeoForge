@@ -4212,6 +4212,10 @@ public class NeoMatchUI extends NetworkGuiGame implements OverlookedSink {
         return localPlayer();
     }
 
+    boolean canBrowseBalanceRewards() {
+        return interactive() && !finished.get();
+    }
+
     /**
      * Se puede LANZAR esta carta desde donde esta (cementerio, exilio, mando,
      * biblioteca o banda)?
