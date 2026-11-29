@@ -1,0 +1,26 @@
+NeoForge 1.0.70 with Zombie Apocalypse for Windows x64
+
+Extract the entire ZIP to a new folder. Double-click Play NeoForge.cmd.
+The bundled runtime starts the game. Its profile lives in this folder
+under datos.
+
+To bring your decks over, double-click Copy Decks.cmd and enter the
+path to your previous NeoForge folder. You can use its datos\decks
+folder directly, or point at a profile folder with a decks subfolder.
+You can also supply a path on the command line:
+
+    "Copy Decks.cmd" "C:\Games\NeoForge"
+
+The importer copies .dck files into datos\decks with their directory
+structure intact. It keeps existing destination files at matching
+paths. Decks can be copied before the first launch.
+
+In the game, select Commander or a Constructed format and enable
+Zombie Apocalypse. Private-lobby players should use this same build.
+See ZOMBIE-APOCALYPSE.md for rules and settings.
+
+The in-app official updater can replace app files with the stock game.
+Use a newer Horde package to update this edition.
+
+The corresponding NeoForge source is in source\neo-forge-horde-source.zip.
+See BUILDING.md in that archive for the Forge revision and build steps.

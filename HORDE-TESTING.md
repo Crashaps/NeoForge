@@ -1,15 +1,16 @@
 # Headless Horde engine checks
 
-Requirements: PowerShell 7, JDK 21, and the installed NeoForge 1.0.69 app jars and resources. Maven is not required. Defaults match the development machine; both paths can be overridden.
+Requirements: PowerShell 7, JDK 21, and the NeoForge 1.0.70 app jars and resources. Maven is not required. Set `-Installation` to an extracted 1.0.70 Windows release or the packaged Horde build.
 
 ```powershell
-./scripts/build-horde.ps1
-./scripts/check-horde.ps1
+$release = 'C:\Games\NeoForge-1.0.70'
+./scripts/build-horde.ps1 -Installation $release
+./scripts/check-horde.ps1 -Installation $release
 # Reuse a completed production compile:
-./scripts/check-horde.ps1 -SkipBuild
+./scripts/check-horde.ps1 -SkipBuild -Installation $release
 # Actual local game launch and real host/two-client transport, including rematch:
-./scripts/check-horde.ps1 -SkipBuild -LocalMatch
-./scripts/check-horde.ps1 -SkipBuild -Network
+./scripts/check-horde.ps1 -SkipBuild -LocalMatch -Installation $release
+./scripts/check-horde.ps1 -SkipBuild -Network -Installation $release
 # Alternate installation/toolchain:
 ./scripts/check-horde.ps1 -Jdk C:/path/to/jdk -Installation C:/path/to/NeoForge
 ```

@@ -4,12 +4,14 @@ Three survivors play separate turns against one automated Zombie Horde. Availabl
 
 ## Play the staged build
 
+For the portable Windows package, extract the whole archive and open `Play NeoForge.cmd`. Use `Copy Decks.cmd` to import `.dck` files from a previous installation. See `START HERE.txt` in the ZIP.
+
 The prepared build can be opened with `scripts/play-horde.cmd` from Explorer or either PowerShell version. The launcher works directly in Windows PowerShell 5.1 and PowerShell 7; launching the prepared build does not require installing PowerShell 7. Building and running the developer test suite still use PowerShell 7.
 
 To build from this checkout in PowerShell 7:
 
 ```powershell
-./scripts/build-horde.ps1
+./scripts/build-horde.ps1 -Installation 'C:\Games\NeoForge-1.0.70'
 ./scripts/play-horde.ps1 -CopyInstalledDecks
 ```
 
