@@ -5121,6 +5121,12 @@ public class NeoApp extends Application implements SettingsPanel.Host {
         if (NeoSettings.hordeEnabled(format)) {
             return forge.neo.horde.HordeMode.seating(format, NeoSettings.hordeSetup());
         }
+        // Duel Commander (GitHub #5): las 20 vidas van encima de todo lo demas.
+        return forge.neo.match.DuelCommander.wrap(format, seatingWithoutDuel(format, opponents),
+                NeoSettings.duelCommander(), opponents);
+    }
+
+    private NeoGame.Seating seatingWithoutDuel(final NeoFormat format, final int opponents) {
         if (forge.neo.match.TwoHeadedGiant.applies(NeoSettings.twoHeadedGiant(),
                 format.getGameType(), opponents)) {
             return forge.neo.match.TwoHeadedGiant.wrap(format, null, true, opponents);
