@@ -43,6 +43,7 @@ import forge.model.FModel;
 import forge.neo.NeoBoot;
 import forge.neo.horde.HordeController;
 import forge.neo.horde.HordeMode;
+import forge.neo.horde.HordeSetupCodec;
 import forge.neo.match.NeoFormat;
 import forge.neo.match.NeoMatchUI;
 import forge.neo.match.SafeAi;
@@ -79,12 +80,42 @@ public final class ClassicLobbyNetworkTest {
         try {
             GuiBase.setInterface(new NeoGuiBase());
             NeoBoot.loadEngine(null);
-            if (args.length == 0) { host(); } else { guest(args[0]); }
+            if (args.length == 0) {
+                checkOptionCodec();
+                host();
+            } else { guest(args[0]); }
             code = 0;
         } catch (final Throwable error) {
             error.printStackTrace();
         }
         System.exit(code);
+    }
+
+    private static void checkOptionCodec() {
+        for (final var setup : customSetups()) {
+            final String encoded = HordeSetupCodec.encode(setup);
+            check("Full options round-trip for " + setup.scenario(), setup.equals(HordeSetupCodec.decode(encoded)));
+            check("Reject unknown or extra options for " + setup.scenario(),
+                    HordeSetupCodec.decode("options2" + encoded.substring(encoded.indexOf(':'))) == null
+                            && HordeSetupCodec.decode(encoded + ":0") == null);
+        }
+        final String defaultClassic = HordeSetupCodec.encode(HordeMode.Setup.classic());
+        check("Reject out-of-range and non-canonical values",
+                HordeSetupCodec.decode(defaultClassic.replace(":75:3:", ":75:4:")) == null
+                        && HordeSetupCodec.decode(defaultClassic.replace(":75:3:", ":075:3:")) == null);
+    }
+
+    private static List<HordeMode.Setup> customSetups() {
+        final var zombie = new HordeMode.Setup(HordeMode.Health.LIFE, 200)
+                .withPreparationRounds(0).withHaste(HordeMode.Haste.GRANTED)
+                .withBlocking(HordeMode.Blocking.DISALLOW).withRamp(HordeMode.Ramp.D20).withRemovalPercent(20);
+        final var eldrazi = HordeMode.Setup.eldrazi().withDeckSize(90).withOpeningThreats(2).withBreachWave(1);
+        return List.of(zombie, customClassic(), eldrazi);
+    }
+
+    private static HordeMode.Setup customClassic() {
+        return HordeMode.Setup.classic().withDeckSize(100).withPreparationRounds(1).withSharedLife(50)
+                .withHaste(HordeMode.Haste.OFF).withBlocking(HordeMode.Blocking.ALLOW);
     }
 
     private static void host() throws Exception {
@@ -102,6 +133,7 @@ public final class ClassicLobbyNetworkTest {
         final Set<String> paymentViews = ConcurrentHashMap.newKeySet();
         final Set<String> classicOpenings = ConcurrentHashMap.newKeySet();
         final Set<String> reconnects = ConcurrentHashMap.newKeySet();
+        final Set<String> staleReplies = ConcurrentHashMap.newKeySet();
         final var crossed = new AtomicBoolean();
         final var gained = new AtomicBoolean();
         final var paid = new AtomicBoolean();
@@ -127,13 +159,23 @@ public final class ClassicLobbyNetworkTest {
                 if (text != null && text.startsWith(PREFIX + "classic-opening=") && text.endsWith("]")) {
                     classicOpenings.add(source + ":" + text.substring((PREFIX + "classic-opening=").length(), text.length() - 1));
                 }
+                if ((PREFIX + "stale-ack-sent=" + HordeSetupCodec.encode(customClassic()) + "]").equals(text)) {
+                    staleReplies.add(source);
+                }
             }
         });
         try {
             NeoGuiBase.setOnEngineCrash(engineCrash::set);
             NeoLobby.setFormat(lobby, NeoFormat.COMMANDER);
+            for (final var custom : customSetups()) {
+                HordeLobby.configure(lobby, custom);
+                check("Full private lobby options round-trip for " + custom.scenario(),
+                        custom.equals(HordeLobby.setup(lobby)) && HordeLobby.acknowledgement(lobby) != null);
+            }
             final var setup = new HordeMode.Setup(HordeMode.Health.DECK, 100);
             HordeLobby.configure(lobby, setup);
+            check("Historical Zombie setup keeps its existing wire format",
+                    lobby.getSlot(3).getAiProfile().startsWith("neoforge-horde:DECK:100:"));
             lobby.getSlot(0).setDeck(HordeLobbyNetworkTest.legalDeck());
             for (final String guest : List.of(GUEST_ONE, GUEST_TWO)) { guests.add(spawn(guest)); }
             await(() -> lobby.getSlot(1).getDeck() != null && lobby.getSlot(2).getDeck() != null, 110);
@@ -229,9 +271,9 @@ public final class ClassicLobbyNetworkTest {
                     && turns.get(1) == p.get(3).getId());
             check("Shared zero life defeats all survivors", p.subList(0, 3).stream().allMatch(Player::hasLost));
             await(() -> !lobby.isMatchActive() && lobby.getHostedMatch() == null, 30);
-            verifyClassic(lobby, server, classicOpenings, engineCrash);
+            verifyClassic(lobby, server, classicOpenings, staleReplies, engineCrash);
             if (CHECK_RECONNECT) {
-                check("A real reconnect retained the Classic active team and shared life", reconnects.equals(Set.of(GUEST_ONE)));
+                check("A real reconnect retained the customized Classic opening and seats", reconnects.equals(Set.of(GUEST_ONE)));
             }
         } finally {
             server.broadcast(new MessageEvent(PREFIX + "stop]"));
@@ -246,13 +288,17 @@ public final class ClassicLobbyNetworkTest {
     }
 
     private static void verifyClassic(final ServerGameLobby lobby, final FServerManager server,
-            final Set<String> classicOpenings, final AtomicReference<String> engineCrash) throws Exception {
+            final Set<String> classicOpenings, final Set<String> staleReplies,
+            final AtomicReference<String> engineCrash) throws Exception {
         final HordeMode.Setup setup = HordeMode.Setup.classic();
         HordeLobby.configure(lobby, setup);
         check("Private lobby selects Classic and requires a new acknowledgement", setup.equals(HordeLobby.setup(lobby))
                 && HordeLobby.launchProblem(lobby) != null);
         final var hordeSlot = lobby.getSlot(3);
         final String profile = hordeSlot.getAiProfile();
+        check("Historical Classic setup keeps its existing wire format", profile.startsWith("neoforge-horde:CLASSIC:DECK:75:"));
+        hordeSlot.setAiProfile(profile.replace(":75:", ":100:"));
+        check("Legacy Classic payload cannot imply a new deck size", HordeLobby.acknowledgement(lobby) == null);
         hordeSlot.setAiProfile(profile.substring(0, profile.lastIndexOf(':') + 1) + "old-classic-rules");
         check("Old Classic rules cannot be acknowledged", HordeLobby.acknowledgement(lobby) == null);
         hordeSlot.setAiProfile(profile);
@@ -273,33 +319,65 @@ public final class ClassicLobbyNetworkTest {
             });
             return match;
         });
-        for (final String run : List.of("Classic game", "Classic rematch")) {
-            current.set(null);
-            HordeLobby.prepareStart(lobby);
-            for (int i = 0; i < 3; i++) { lobby.getSlot(i).setIsReady(true); }
-            final Runnable start = lobby.startGame();
-            check(run + " uses normal private-lobby validation", start != null);
-            start.run();
-            await(() -> current.get() != null, 30);
-            final ClassicOpening opening = current.get();
-            check(run + " starts a shared 60-life team with 75 Horde cards", opening.sharedLife && opening.library == 75);
-            await(() -> opening.firstWave.get() > 0 || engineCrash.get() != null, CHECK_RECONNECT ? 110 : 80);
-            check(run + " reaches the first wave without an engine crash. " + engineCrash.get(), engineCrash.get() == null);
-            check(run + " skips three Horde turns and starts its first wave on turn 4",
-                    opening.firstWave.get() == 4 && List.copyOf(opening.activeTeams).subList(0, 4).equals(List.of(3, 3, 3, 1)));
-            final int id = opening.game.getView().getId();
-            await(() -> classicOpenings.contains(GUEST_ONE + ":" + id)
-                    && classicOpenings.contains(GUEST_TWO + ":" + id), 20);
-            opening.finish.set(true);
-            await(() -> !lobby.isMatchActive() && lobby.getHostedMatch() == null, 30);
-            check(run + " sent both guest views and finished normally", opening.game.isGameOver());
-        }
+        playClassicOpening(lobby, classicOpenings, engineCrash, current, setup, "Classic game");
+        playClassicOpening(lobby, classicOpenings, engineCrash, current, setup, "Classic rematch");
+
+        final var custom = customClassic();
+        for (int i = 0; i < 3; i++) { lobby.getSlot(i).setIsReady(true); }
+        final String oldAck = HordeLobby.acknowledgement(lobby);
+        HordeLobby.configure(lobby, custom);
+        final String customProfile = hordeSlot.getAiProfile();
+        check("Custom settings reset ready state and preserve all four seats",
+                custom.equals(HordeLobby.setup(lobby)) && !oldAck.equals(HordeLobby.acknowledgement(lobby))
+                        && lobby.getSlot(0).getType() == LobbySlotType.LOCAL
+                        && lobby.getSlot(1).getType() == LobbySlotType.REMOTE
+                        && lobby.getSlot(2).getType() == LobbySlotType.REMOTE
+                        && hordeSlot.getType() == LobbySlotType.AI
+                        && !lobby.getSlot(0).isReady() && !lobby.getSlot(1).isReady() && !lobby.getSlot(2).isReady());
+        HordeLobby.configure(lobby, custom);
+        check("Submitting the same complete setup keeps the same nonce", customProfile.equals(hordeSlot.getAiProfile()));
+        server.broadcast(new MessageEvent(PREFIX + "stale-ack]"));
+        await(() -> staleReplies.containsAll(Set.of(GUEST_ONE, GUEST_TWO)), 20);
+        check("Both guests decode every custom option and stale acknowledgements fail closed", HordeLobby.launchProblem(lobby) != null);
+        server.broadcast(new MessageEvent(PREFIX + "ack]"));
+        await(() -> HordeLobby.launchProblem(lobby) == null, 20);
+        playClassicOpening(lobby, classicOpenings, engineCrash, current, custom, "Customized Classic game");
+    }
+
+    private static void playClassicOpening(final ServerGameLobby lobby, final Set<String> classicOpenings,
+            final AtomicReference<String> engineCrash, final AtomicReference<ClassicOpening> current,
+            final HordeMode.Setup setup, final String run) throws Exception {
+        current.set(null);
+        HordeLobby.prepareStart(lobby);
+        for (int i = 0; i < 3; i++) { lobby.getSlot(i).setIsReady(true); }
+        final Runnable start = lobby.startGame();
+        check(run + " uses normal private-lobby validation", start != null);
+        start.run();
+        await(() -> current.get() != null, 30);
+        final ClassicOpening opening = current.get();
+        check(run + " starts with the configured shared life and Horde deck size",
+                opening.sharedTeam && opening.life == setup.sharedLife() && opening.library == setup.deckSize());
+        await(() -> opening.firstWave.get() > 0 || engineCrash.get() != null, CHECK_RECONNECT ? 110 : 80);
+        check(run + " reaches the first wave without an engine crash. " + engineCrash.get(), engineCrash.get() == null);
+        final List<Integer> expectedTeams = new ArrayList<>(java.util.Collections.nCopies(setup.preparationRounds(), 3));
+        expectedTeams.add(1);
+        final List<Integer> activeTeams = List.copyOf(opening.activeTeams);
+        check(run + " begins the first wave after the configured shared preparation turns",
+                opening.firstWave.get() == setup.preparationRounds() + 1 && activeTeams.size() >= expectedTeams.size()
+                        && activeTeams.subList(0, expectedTeams.size()).equals(expectedTeams));
+        final int id = opening.game.getView().getId();
+        await(() -> classicOpenings.contains(GUEST_ONE + ":" + id)
+                && classicOpenings.contains(GUEST_TWO + ":" + id), 20);
+        opening.finish.set(true);
+        await(() -> !lobby.isMatchActive() && lobby.getHostedMatch() == null, 30);
+        check(run + " sent both guest views and finished normally", opening.game.isGameOver());
     }
 
     public static final class ClassicOpening {
         private final Game game;
         private final Player horde;
-        private final boolean sharedLife;
+        private final boolean sharedTeam;
+        private final int life;
         private final int library;
         private final List<Integer> activeTeams = new CopyOnWriteArrayList<>();
         private final AtomicInteger firstWave = new AtomicInteger();
@@ -308,9 +386,10 @@ public final class ClassicLobbyNetworkTest {
         private ClassicOpening(final Game game, final Player horde) {
             this.game = game;
             this.horde = horde;
-            sharedLife = game.getRules().hasSharedTeamTurns() && horde.getSharedTeam().size() == 1
+            life = game.getPlayers().get(0).getLife();
+            sharedTeam = game.getRules().hasSharedTeamTurns() && horde.getSharedTeam().size() == 1
                     && game.getPlayers().stream().filter(p -> p != horde)
-                            .allMatch(p -> p.getSharedTeam().size() == 3 && p.getLife() == 60);
+                            .allMatch(p -> p.getSharedTeam().size() == 3 && p.getLife() == life);
             library = horde.getCardsIn(ZoneType.Library).size();
             if (game.getPhaseHandler().getTurn() == 1) { activeTeams.add(game.getPhaseHandler().getActivePlayers().size()); }
         }
@@ -366,6 +445,7 @@ public final class ClassicLobbyNetworkTest {
     private static void guest(final String name) throws Exception {
         final var connection = new AtomicReference<NeoLobby.Guest>();
         final var latestAck = new AtomicReference<String>();
+        final var previousAck = new AtomicReference<String>();
         final var deckSent = new AtomicBoolean();
         final var stop = new AtomicBoolean();
         final var ui = new Pilot(GUEST_TWO.equals(name), report -> {
@@ -380,13 +460,25 @@ public final class ClassicLobbyNetworkTest {
                 for (final UpdateLobbyPlayerEvent event : NeoLobby.deckEvents(deck)) { g.send(event); }
                 g.send(UpdateLobbyPlayerEvent.isReadyUpdate(true));
             }
-            latestAck.set(HordeLobby.acknowledgement(state));
+            final var setup = HordeLobby.setup(state);
+            final String ack = HordeLobby.acknowledgement(state);
+            if (ack != null) {
+                ui.announcedClassic = setup != null && setup.scenario() == HordeMode.Scenario.CLASSIC ? setup : null;
+                final String previous = latestAck.getAndSet(ack);
+                if (previous != null && !previous.equals(ack)) { previousAck.set(previous); }
+            }
         }, message -> {
             final var g = connection.get();
             if (g == null) { return; }
             if ((PREFIX + "stop]").equals(message.getMessage())) { stop.set(true); }
             if ((PREFIX + "ack]").equals(message.getMessage()) && latestAck.get() != null) {
                 g.getClient().send(new MessageEvent(latestAck.get()));
+            }
+            if ((PREFIX + "stale-ack]").equals(message.getMessage()) && previousAck.get() != null
+                    && ui.announcedClassic != null) {
+                g.getClient().send(new MessageEvent(previousAck.get()));
+                g.getClient().send(new MessageEvent(PREFIX + "stale-ack-sent="
+                        + HordeSetupCodec.encode(ui.announcedClassic) + "]"));
             }
         }, () -> stop.set(true));
         connection.set(guest);
@@ -406,6 +498,7 @@ public final class ClassicLobbyNetworkTest {
         private final AtomicInteger interruptedGame = new AtomicInteger(-1);
         private volatile boolean disconnected;
         private volatile boolean resumed;
+        private volatile HordeMode.Setup announcedClassic;
 
         Pilot(final boolean blocksAcrossSeats, final java.util.function.Consumer<String> reports, final Runnable disconnect) {
             super(Mode.AUTO_PLAY, false);
@@ -432,9 +525,10 @@ public final class ClassicLobbyNetworkTest {
             if (allies.size() != 3 || getGameView().getPlayerTurn() == null) { return; }
             final var horde = p.stream().filter(v -> !me.sharesTeamWith(v)).findFirst().orElseThrow();
             if (CLASSIC.equals(horde.getName())) {
+                final var setup = announcedClassic;
                 if (getGameView().getTurn() == 1 && me.sharesTeamWith(getGameView().getPlayerTurn())
-                        && horde.getZoneSize(ZoneType.Library) == 75
-                        && allies.stream().allMatch(v -> v.getLife() == 60)) {
+                        && setup != null && horde.getZoneSize(ZoneType.Library) == setup.deckSize()
+                        && allies.stream().allMatch(v -> v.getLife() == setup.sharedLife())) {
                     report("classic-opening=" + getGameView().getId());
                 }
                 return;
@@ -449,7 +543,8 @@ public final class ClassicLobbyNetworkTest {
 
         @Override public void updateButtons(final PlayerView owner, final String okLabel, final String cancelLabel,
                 final boolean ok, final boolean cancel, final boolean focus) {
-            if (disconnect != null && ownPrompt(owner) && ok && getGameView().getTurn() == 1
+            final var setup = announcedClassic;
+            if (disconnect != null && customClassic().equals(setup) && ownPrompt(owner) && ok && getGameView().getTurn() == 1
                     && getGameView().getPhase() == PhaseType.MAIN1
                     && getGameView().getPlayers().anyMatch(v -> CLASSIC.equals(v.getName()))) {
                 final int gameId = getGameView().getId();
@@ -462,7 +557,9 @@ public final class ClassicLobbyNetworkTest {
                     if (!resumed) { return; }
                     final List<PlayerView> allies = getGameView().getPlayers().stream().filter(owner::sharesTeamWith).toList();
                     if (allies.size() == 3 && owner.sharesTeamWith(getGameView().getPlayerTurn())
-                            && allies.stream().allMatch(v -> v.getLife() == 60)) {
+                            && allies.stream().allMatch(v -> v.getLife() == setup.sharedLife())
+                            && getGameView().getPlayers().stream().anyMatch(v -> CLASSIC.equals(v.getName())
+                                    && v.getZoneSize(ZoneType.Library) == setup.deckSize())) {
                         report("reconnected");
                         scripted.set(false);
                     }

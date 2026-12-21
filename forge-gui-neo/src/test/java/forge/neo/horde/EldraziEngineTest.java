@@ -33,6 +33,7 @@ public final class EldraziEngineTest {
             milledMarker();
             survivorLossPrecedesClear();
             EldraziBalanceTest.run();
+            HordeDifficultyTest.eldrazi();
             System.exit(0);
         } catch (Throwable error) {
             error.printStackTrace();
@@ -186,14 +187,14 @@ public final class EldraziEngineTest {
         System.out.println("PASS Eldrazi simultaneous defeat uses the scenario tie policy");
     }
 
-    private static void takeEntry(final HordeGameFixture f) {
+    static void takeEntry(final HordeGameFixture f) {
         final SpellAbility action = f.rules.nextAction();
         require(action != null, "expected a Horde entry");
         require(((HordeController) f.horde.getController()).playChosenSpellAbility(action), "queue uses actual stack");
         f.game.getStack().resolveStack();
     }
 
-    private static void settleStack(final HordeGameFixture f) {
+    static void settleStack(final HordeGameFixture f) {
         for (int i = 0; i < 20 && !f.game.isGameOver(); i++) {
             f.game.getTriggerHandler().runWaitingTriggers();
             f.game.getStack().addAllTriggeredAbilitiesToStack();

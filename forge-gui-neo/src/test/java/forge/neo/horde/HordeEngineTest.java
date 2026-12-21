@@ -50,6 +50,7 @@ public final class HordeEngineTest {
             test("simultaneous lethal damage settles library health before outcome", HordeEngineTest::simultaneousLethal);
             test("mass damage resolves before simultaneous defeat; empty draw is not swallowed", HordeEngineTest::damageAllAndDraw);
             test("aggregate attack restrictions produce legal declarations", HordeEngineTest::attackRestrictions);
+            test("difficulty presets, Zombie deck composition, preparation, dice and combat options", HordeDifficultyTest::zombie);
             System.out.println("PASS " + passed + " horde engine tests");
             System.exit(0);
         } catch (Throwable failure) {

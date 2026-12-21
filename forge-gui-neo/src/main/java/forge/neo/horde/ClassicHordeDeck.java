@@ -10,7 +10,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/** A 60/40 Zombie pool, shuffled and sampled at 75 cards for three survivors. */
+/** A 100-card Zombie pool, shuffled and sampled for the selected deck size. */
 final class ClassicHordeDeck {
     static final String ZOMBIE = "Classic Zombie Entry";
     static final String GIANT = "Classic Zombie Giant Entry";
@@ -27,7 +27,7 @@ final class ClassicHordeDeck {
 
     private ClassicHordeDeck() { }
 
-    static Deck deck() {
+    static Deck deck(final int size) {
         final List<PaperCard> pool = new ArrayList<>(100);
         add(pool, ZOMBIE, 55);
         add(pool, GIANT, 5);
@@ -36,7 +36,7 @@ final class ClassicHordeDeck {
         if (pool.size() != 100) { throw new IllegalStateException("Classic Zombie Horde needs a 100-card source pool"); }
         Collections.shuffle(pool, MyRandom.getRandom());
         final Deck deck = new Deck(HordeMode.CLASSIC_NAME);
-        for (final PaperCard card : pool.subList(0, DECK_SIZE)) {
+        for (final PaperCard card : pool.subList(0, size)) {
             deck.getMain().add(card);
         }
         return deck;

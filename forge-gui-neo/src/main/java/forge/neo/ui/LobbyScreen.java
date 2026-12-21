@@ -286,100 +286,41 @@ public class LobbyScreen extends BorderPane
     }
 
     private Region hordeRow() {
-        final var modes = new javafx.scene.layout.FlowPane(8, 4, new Label(NeoText.get("horde.mode")));
-        modes.setPrefWrapLength(450);
-        modes.setAlignment(Pos.CENTER_LEFT);
-        final Button off = new Button(NeoText.get("horde.off"));
-        final Button zombie = new Button(NeoText.get("horde.title"));
-        final Button classic = new Button(NeoText.get("horde.classic"));
-        final Button eldrazi = new Button(NeoText.get("horde.eldrazi"));
-        zombie.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
-        classic.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.classic.tip")));
-        eldrazi.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.eldrazi.tip")));
-        final Button deck = new Button(NeoText.get("horde.health.deck"));
-        final Button life = new Button(NeoText.get("horde.health.life"));
-        final var size = new javafx.scene.control.ComboBox<Integer>();
-        size.getItems().setAll(HordeMode.DECK_SIZES);
-        final Label sizeCaption = new Label(NeoText.get("horde.deckSize"));
-        sizeCaption.setLabelFor(size);
-        final HBox zombieOptions = new HBox(8, deck, life, sizeCaption, size);
-        zombieOptions.setAlignment(Pos.CENTER_LEFT);
-        off.setOnAction(e -> chooseHorde(null));
-        zombie.setOnAction(e -> {
-            final var current = forge.neo.net.HordeLobby.setup(lobby);
-            if (current == null || current.scenario() != HordeMode.Scenario.ZOMBIE) {
-                chooseHorde(lastZombieSetup == null ? NeoSettings.zombieHordeSetup() : lastZombieSetup);
-            }
-        });
-        classic.setOnAction(e -> chooseHorde(HordeMode.Setup.classic()));
-        eldrazi.setOnAction(e -> chooseHorde(HordeMode.Setup.eldrazi()));
-        deck.setOnAction(e -> chooseHordeHealth(HordeMode.Health.DECK));
-        life.setOnAction(e -> chooseHordeHealth(HordeMode.Health.LIFE));
-        size.setOnAction(e -> {
-            final var setup = forge.neo.net.HordeLobby.setup(lobby);
-            if (setup != null && setup.scenario() == HordeMode.Scenario.ZOMBIE
-                    && size.getValue() != null && size.getValue() != setup.deckSize()) {
-                chooseHorde(new HordeMode.Setup(setup.health(), size.getValue()));
-            }
-        });
-        if (host) { modes.getChildren().addAll(off, zombie, classic, eldrazi); }
-        final Label selected = new Label();
-        selected.setWrapText(true);
-        final VBox row = new VBox(5, modes, selected, zombieOptions);
+        final HordeSetupControls controls = new HordeSetupControls(host, this::chooseHordeMode, this::chooseHorde);
         hordeRefresh = () -> {
             final GameLobby l = lobby;
             final var setup = forge.neo.net.HordeLobby.setup(l);
-            final var scenario = setup == null ? null : setup.scenario();
-            final boolean zombies = scenario == HordeMode.Scenario.ZOMBIE;
-            final boolean allowed = l != null && !l.isMatchActive()
-                    && !forge.neo.net.NeoNetEvent.isLimited(l) && HordeMode.appliesTo(format);
-            off.setDisable(l == null || l.isMatchActive());
-            zombie.setDisable(!allowed);
-            classic.setDisable(!allowed);
-            eldrazi.setDisable(!allowed);
-            zombieOptions.setDisable(!allowed || !zombies);
-            zombieOptions.setVisible(host && zombies);
-            zombieOptions.setManaged(zombieOptions.isVisible());
-            size.setValue(zombies ? setup.deckSize() : null);
-            off.pseudoClassStateChanged(SELECTED, !forge.neo.net.HordeLobby.enabled(l));
-            zombie.pseudoClassStateChanged(SELECTED, zombies);
-            classic.pseudoClassStateChanged(SELECTED, scenario == HordeMode.Scenario.CLASSIC);
-            eldrazi.pseudoClassStateChanged(SELECTED, scenario == HordeMode.Scenario.ELDRAZI);
-            deck.pseudoClassStateChanged(SELECTED, zombies && setup.health() == HordeMode.Health.DECK);
-            life.pseudoClassStateChanged(SELECTED, zombies && setup.health() == HordeMode.Health.LIFE);
-            final String summary;
-            if (setup == null) {
-                summary = forge.neo.net.HordeLobby.enabled(l) ? NeoText.get("horde.lobby.update") : "";
-            } else if (scenario == HordeMode.Scenario.CLASSIC) {
-                summary = NeoText.get("horde.classic.lobby", setup.deckSize());
-            } else {
-                summary = NeoText.get(zombies ? "horde.title" : "horde.eldrazi") + " · "
-                        + NeoText.get(setup.health() == HordeMode.Health.DECK ? "horde.health.deck" : "horde.health.life")
-                        + " · " + NeoText.get("horde.cardCount", setup.deckSize());
-            }
-            selected.setText(summary);
-            selected.setManaged(!summary.isEmpty());
+            final boolean editable = host && l != null && !l.isMatchActive();
+            final boolean maySelect = editable && !forge.neo.net.NeoNetEvent.isLimited(l) && HordeMode.appliesTo(format);
+            controls.refresh(setup, maySelect, editable, setup == null && forge.neo.net.HordeLobby.enabled(l));
         };
-        return row;
+        hordeRefresh.run();
+        return controls;
     }
 
     private Runnable hordeRefresh;
-    private HordeMode.Setup lastZombieSetup;
+    private final java.util.Map<HordeMode.Scenario, HordeMode.Setup> lastHordeSetup =
+            new java.util.EnumMap<>(HordeMode.Scenario.class);
 
-    private void chooseHordeHealth(final forge.neo.horde.HordeMode.Health health) {
+    private void chooseHordeMode(final HordeMode.Scenario scenario) {
         final var current = forge.neo.net.HordeLobby.setup(lobby);
-        if (current != null && current.scenario() == HordeMode.Scenario.ZOMBIE && current.health() != health) {
-            chooseHorde(new forge.neo.horde.HordeMode.Setup(health, forge.neo.horde.HordeMode.defaultDeckSize(health)));
-        }
+        if (current != null && current.scenario() == scenario) { return; }
+        final var setup = scenario == null ? null : lastHordeSetup.computeIfAbsent(scenario,
+                mode -> HordeMode.Setup.forPreset(mode, HordeMode.Health.DECK, HordeMode.Preset.STANDARD));
+        chooseHorde(setup);
     }
 
-    private void chooseHorde(final forge.neo.horde.HordeMode.Setup setup) {
+
+    private void chooseHorde(final HordeMode.Setup setup) {
         if (!host || lobby == null) { return; }
         try {
             forge.neo.net.HordeLobby.configure(lobby, setup);
-            if (setup != null && setup.scenario() == HordeMode.Scenario.ZOMBIE) { lastZombieSetup = setup; }
+            if (setup != null) { lastHordeSetup.put(setup.scenario(), setup); }
             refresh();
-        } catch (final IllegalStateException e) { setNotice(e.getMessage()); }
+        } catch (final IllegalStateException e) {
+            hordeRefresh.run();
+            setNotice(e.getMessage());
+        }
     }
 
     /**

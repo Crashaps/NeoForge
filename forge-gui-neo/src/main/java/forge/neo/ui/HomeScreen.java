@@ -2943,84 +2943,52 @@ et}) y no se tocan.
         return buttons;
     }
 
-    /** Local cooperative mode with its own fixed seating and health choice. */
     private Region hordeChoice() {
-        if (!forge.neo.horde.HordeMode.appliesTo(format)) {
+        if (!HordeMode.appliesTo(format)) {
             final Region unavailable = new Region();
             unavailable.setVisible(false);
             unavailable.setManaged(false);
             return unavailable;
         }
-        final Button off = new Button(NeoText.get("horde.off"));
-        final Button zombie = new Button(NeoText.get("home.horde"));
-        final Button classic = new Button(NeoText.get("horde.classic"));
-        final Button eldrazi = new Button(NeoText.get("horde.eldrazi"));
-        final FlowPane modes = new FlowPane(4, 4, off, zombie, classic, eldrazi);
-        modes.setPrefWrapLength(290);
-        modes.setId("home-horde");
-        for (final Button button : List.of(off, zombie, classic, eldrazi)) { button.getStyleClass().add("segment"); }
-        zombie.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("home.horde.tip")));
-        classic.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.classic.tip")));
-        eldrazi.setTooltip(new javafx.scene.control.Tooltip(NeoText.get("horde.eldrazi.tip")));
-        final var size = new javafx.scene.control.ComboBox<Integer>();
-        size.getItems().setAll(forge.neo.horde.HordeMode.DECK_SIZES);
-        size.setValue(NeoSettings.zombieHordeSetup().deckSize());
-        final Label sizeCaption = new Label(NeoText.get("horde.deckSize"));
-        sizeCaption.setLabelFor(size);
-        final HBox sizeRow = new HBox(6, sizeCaption, size);
-        sizeRow.setAlignment(Pos.CENTER_LEFT);
-        size.setOnAction(e -> {
-            if (size.getValue() != null && size.getValue() != NeoSettings.zombieHordeSetup().deckSize()) {
-                NeoSettings.setHordeDeckSize(size.getValue());
-                NeoSettings.save();
-                updateSummary();
+        final HordeSetupControls controls = new HordeSetupControls(true, this::chooseHordeMode, setup -> {
+            if (setup.scenario() == HordeMode.Scenario.ZOMBIE
+                    && setup.health() != NeoSettings.hordeSetup(HordeMode.Scenario.ZOMBIE).health()) {
+                NeoSettings.selectZombieHordeHealth(setup.health());
+            } else {
+                NeoSettings.setHordeSetup(setup);
             }
-        });
-        final Region health = choice(NeoText.get("home.horde.health"),
-                new String[] {NeoText.get("home.horde.deck"), NeoText.get("home.horde.life")},
-                NeoText.get(NeoSettings.hordeHealth() == forge.neo.horde.HordeMode.Health.LIFE
-                        ? "home.horde.life" : "home.horde.deck"), value -> {
-                    NeoSettings.set(NeoSettings.HORDE_HEALTH,
-                            NeoText.get("home.horde.life").equals(value) ? "LIFE" : "DECK");
-                    size.setValue(NeoSettings.zombieHordeSetup().deckSize());
-                    NeoSettings.save();
-                    updateSummary();
-                });
-        final VBox zombieOptions = new VBox(4, health, sizeRow);
-        final Runnable showMode = () -> {
-            final var mode = NeoSettings.hordeScenario();
-            off.pseudoClassStateChanged(SELECTED, mode == null);
-            zombie.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.ZOMBIE);
-            classic.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.CLASSIC);
-            eldrazi.pseudoClassStateChanged(SELECTED, mode == HordeMode.Scenario.ELDRAZI);
-            zombieOptions.setVisible(mode == HordeMode.Scenario.ZOMBIE);
-            zombieOptions.setManaged(zombieOptions.isVisible());
-        };
-        final java.util.function.Consumer<HordeMode.Scenario> pick = mode -> {
-            NeoSettings.setHordeScenario(mode);
-            if (mode != null) { enforceHordeSetup(); }
             NeoSettings.save();
-            showMode.run();
-            refreshVariantButtons();
-            refreshHordeControls();
-            rebuildOpponentRow();
+            refreshHordeSetup();
             updateSummary();
-        };
-        off.setOnAction(e -> pick.accept(null));
-        zombie.setOnAction(e -> pick.accept(HordeMode.Scenario.ZOMBIE));
-        classic.setOnAction(e -> pick.accept(HordeMode.Scenario.CLASSIC));
-        eldrazi.setOnAction(e -> pick.accept(HordeMode.Scenario.ELDRAZI));
-        showMode.run();
-        final VBox box = new VBox(4, modes, zombieOptions);
-        box.setAlignment(Pos.CENTER_LEFT);
-        return box;
+        });
+        controls.setId("home-horde");
+        hordeSetupControls = controls;
+        refreshHordeSetup();
+        return controls;
+    }
+
+    private HordeSetupControls hordeSetupControls;
+
+    private void refreshHordeSetup() {
+        final var setup = NeoSettings.hordeScenario() == null ? null : NeoSettings.hordeSetup();
+        hordeSetupControls.refresh(setup, true, true, false);
+    }
+
+    private void chooseHordeMode(final HordeMode.Scenario mode) {
+        if (mode == NeoSettings.hordeScenario()) { return; }
+        NeoSettings.setHordeScenario(mode);
+        if (mode != null) { enforceHordeSetup(); }
+        NeoSettings.save();
+        refreshHordeSetup();
+        refreshVariantButtons();
+        refreshHordeControls();
+        rebuildOpponentRow();
+        updateSummary();
     }
 
     private static String hordeTitle() {
         final var scenario = NeoSettings.hordeScenario();
-        if (scenario == HordeMode.Scenario.CLASSIC) { return NeoText.get("horde.classic"); }
-        return NeoText.get(scenario == HordeMode.Scenario.ELDRAZI
-                ? "horde.eldrazi" : "home.horde");
+        return scenario == null ? NeoText.get("horde.title") : HordeSetupControls.modeTitle(scenario);
     }
 
     private void enforceHordeSetup() {
@@ -3451,11 +3419,8 @@ et}) y no se tocan.
 
         if (problem == null && NeoSettings.hordeEnabled(format)) {
             final var setup = NeoSettings.hordeSetup();
-            summary.setText(setup.scenario() == HordeMode.Scenario.CLASSIC
-                    ? NeoText.get("home.horde.classic.summary", selected.getName(), setup.deckSize())
-                    : NeoText.get("home.horde.summary", selected.getName(),
-                    NeoText.get(setup.health() == HordeMode.Health.LIFE
-                            ? "home.horde.life" : "home.horde.deck"), setup.deckSize(), hordeTitle()));
+            summary.setText(NeoText.get("horde.settings.localMatch", selected.getName(),
+                    HordeSetupControls.modeTitle(setup.scenario()), HordeSetupControls.presetTitle(setup.preset())));
         } else if (problem == null && twoHeaded()) {
             summary.setText(NeoText.get("home.summary.2hg",
                     format.getLabel(), selected.getName(), DeckTile.totalCards(selected),

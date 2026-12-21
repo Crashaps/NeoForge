@@ -5,6 +5,7 @@ Requirements: PowerShell 7, JDK 21, and the NeoForge 1.0.70 app jars and resourc
 ```powershell
 $release = 'C:\Games\NeoForge-1.0.70'
 ./scripts/build-horde.ps1 -Installation $release
+# Engine regressions, saved settings, offscreen setup controls, and customized local matches.
 ./scripts/check-horde.ps1 -Installation $release
 # Reuse a completed production compile:
 ./scripts/check-horde.ps1 -SkipBuild -Installation $release
@@ -25,11 +26,11 @@ $release = 'C:\Games\NeoForge-1.0.70'
 
 The build compiles every GUI source with `javac --release 17 -encoding UTF-8` against `app/*`. It filters `build.properties` from the POM version, installed engine version, and UTC build date; packages `target/horde/neo-horde.jar`; and records SHA-256 hashes of that jar and its installed dependencies in `build-manifest.json`. Checks compile separately in `target/horde/test-classes`, then run with the freshly built classes ahead of the installed jars.
 
-Everything generated stays under `target/horde/`: classes, compiler source lists, a copied resource tree, test profile/cache, and output logs (`test.*.log`, `local.*.log`, `network.*.log`, plus guest logs). The resource copy excludes adventure, music, and sound; it never creates links or deletes installed resources. The installed `datos` and profile are never copied by checks. Tests use a disposable Forge profile and child-process APPDATA, LOCALAPPDATA, USERPROFILE, and user.home. Network clients share only that disposable engine profile; their model state is process-local. The standalone engine test registers `NeoGuiBase(ConsoleUiDispatcher)`, calls `NeoBoot.prepareTexts()`, and initializes `FModel` directly. No check calls `NeoMain`, starts JavaFX, acquires the application lock, or opens a window. The deadline is 240 seconds for engine/local checks and 360 seconds for network checks.
+Everything generated stays under `target/horde/`. This includes compiled classes, copied resources, a disposable profile, and the `test.*.log`, `difficulty-*.log`, `local.*.log`, and `network.*.log` output. The resource copy excludes adventure, music, and sound and leaves installed resources and profiles intact. The checks supply the disposable profile to each child JVM. The engine checks initialize `FModel` using the console dispatcher. The UI check applies NeoForge's JavaFX stylesheet in an isolated scene without a stage or visible window. Each engine or local check has a 240-second deadline. Network checks have a 360-second deadline.
 
 The engine suite covers all three deck sizes, preparation, the D4-to-D20 ramp, entry totals, plain Zombie tokens, legal removal and attacks, damage prevention and lifelink with fixed Horde life, both victory conditions, and final-entry handling. The local smoke runs seeded all-land and creature scenarios through `NeoGame.play`, plus a short match that ends on the final entry. The network suite uses a real host and two client JVMs to check size changes, rules acknowledgements, token and library updates, and a fresh D4 opening on rematch. Pass `-OutputDirectory` to the build and check scripts to verify a candidate without staging it for play.
 
-A successful build is a source compatibility check against the installed engine. These checks do not verify visual layout. Card-edition warnings emitted while loading the installed database are preserved in the stderr log.
+A successful build checks source compatibility against the installed engine. The offscreen setup check covers control styling, sizing, and keyboard activation. Card-edition warnings emitted while loading the installed database are preserved in the stderr log.
 
 To try the staged build manually after building it:
 

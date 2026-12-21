@@ -32,7 +32,8 @@ public final class HordeController extends PlayerControllerAi {
                            final HordeMode.Setup setup) {
         super(game, player, lobby);
         rules = player.getController() instanceof HordeController existing
-                ? existing.rules() : new HordeRules(game, player, setup);
+                ? existing.rules() : new HordeRules(game, player, setup,
+                        lobby instanceof HordeMode.HordePlayer hordeLobby ? hordeLobby : null);
     }
 
     public HordeRules rules() { return rules; }
@@ -122,7 +123,11 @@ public final class HordeController extends PlayerControllerAi {
     @Override public void declareAttackers(final Player attacker, final Combat combat) {
         // Forge may retry a declaration after a restriction changes. Do not retain an invalid attempt.
         combat.clearAttackers();
-        if (!rules.isActive()) { return; }
+        if (!rules.isActive()) {
+            // Preparation skips optional attacks, but a creature may still be required to attack.
+            ensureLegalAttack(combat);
+            return;
+        }
         final List<Card> creatures = new ArrayList<>();
         for (final Card card : attacker.getCreaturesInPlay()) { creatures.add(card); }
         Collections.shuffle(creatures, MyRandom.getRandom());
@@ -142,10 +147,12 @@ public final class HordeController extends PlayerControllerAi {
         for (int i = creatures.size() - 1; i >= 0 && !CombatUtil.validateAttackers(combat); i--) {
             combat.removeFromCombat(creatures.get(i));
         }
-        if (!CombatUtil.validateAttackers(combat)) {
-            combat.clearAttackers();
-            final var legal = combat.getAttackConstraints().getLegalAttackers().getLeft();
-            for (final var entry : legal.entrySet()) { combat.addAttacker(entry.getKey(), entry.getValue()); }
-        }
+        ensureLegalAttack(combat);
+    }
+
+    private static void ensureLegalAttack(final Combat combat) {
+        if (CombatUtil.validateAttackers(combat)) { return; }
+        combat.clearAttackers();
+        combat.getAttackConstraints().getLegalAttackers().getLeft().forEach(combat::addAttacker);
     }
 }

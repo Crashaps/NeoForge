@@ -1,8 +1,10 @@
 package forge.neo.horde;
 
+import forge.ai.simulation.GameCopier;
 import forge.game.ability.AbilityFactory;
 import forge.game.ability.AbilityKey;
 import forge.game.card.Card;
+import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.keyword.Keyword;
 import forge.game.phase.PhaseType;
@@ -31,9 +33,11 @@ public final class ClassicEngineTest {
             HordeMode.install();
             sharedPreparation();
             revealAndCounter();
+            copiedCombatWithLord();
             bounce();
             terminalTokens();
             ClassicManaTest.run();
+            HordeDifficultyTest.classic();
             System.exit(0);
         } catch (Throwable error) {
             error.printStackTrace();
@@ -55,8 +59,7 @@ public final class ClassicEngineTest {
         require(f.game.getReplacementHandler().run(ReplacementType.BeginTurn, AbilityKey.mapFromAffected(f.horde))
                 != ReplacementResult.NotReplaced, "Forge skips a Horde turn during preparation");
         cleanup(f, 3);
-        require(f.rules.isActive() && f.rules.host().getSVar("ClassicPreparation").equals("Number$3"),
-                "exactly three completed team turns enable Classic");
+        require(f.rules.isActive(), "exactly three completed team turns enable Classic");
         require(f.game.getReplacementHandler().run(ReplacementType.BeginTurn, AbilityKey.mapFromAffected(f.horde))
                 == ReplacementResult.NotReplaced, "Forge permits the first active Horde turn after preparation");
         System.out.println("PASS Classic seating and three deduplicated team preparation turns");
@@ -99,6 +102,41 @@ public final class ClassicEngineTest {
         System.out.println("PASS Classic wave order, creature counter, real Zombie, haste and attack/block rules");
     }
 
+    private static void copiedCombatWithLord() {
+        copiedCombatWithLord(HordeMode.Setup.classic(), true, false);
+        copiedCombatWithLord(HordeMode.Setup.classic().withPreparationRounds(1)
+                .withHaste(HordeMode.Haste.OFF).withBlocking(HordeMode.Blocking.ALLOW), false, true);
+        System.out.println("PASS Standard and custom Classic copies declare legal attacks after Lord of the Accursed resolves");
+    }
+
+    private static void copiedCombatWithLord(final HordeMode.Setup setup, final boolean haste, final boolean canBlock) {
+        final var f = ready(setup, "Lord of the Accursed", "Walking Corpse");
+        final Card ghast = f.add("Shambling Ghast", 3, ZoneType.Battlefield);
+        ghast.setSickness(false);
+        f.add("Authority of the Consuls", 1, ZoneType.Battlefield);
+        f.game.getAction().checkStaticAbilities();
+        action(f); // reveal
+        action(f); // cast Lord of the Accursed
+        final var copy = new GameCopier(f.game).withStack(true).makeCopy(null, f.player(2));
+        final var horde = copy.getPlayer(f.horde.getId());
+        require(((HordeController) horde.getController()).rules().isActive()
+                        && copy.getReplacementHandler().run(ReplacementType.BeginTurn, AbilityKey.mapFromAffected(horde))
+                        == ReplacementResult.NotReplaced,
+                "copying a game after the configured preparation does not resume skipping Horde turns");
+        copy.getStack().resolveStack();
+        require(horde.getCreaturesInPlay().anyMatch(c -> c.getName().equals("Lord of the Accursed") && c.isTapped()),
+                "Authority of the Consuls taps Lord of the Accursed as it resolves in the copy");
+        final Card copiedGhast = horde.getCreaturesInPlay().stream()
+                .filter(c -> c.getId() == ghast.getId()).findFirst().orElseThrow();
+        require(copiedGhast.hasKeyword(Keyword.HASTE) == haste && CombatUtil.canBlock(copiedGhast) == canBlock,
+                "the copied game retains the original match's haste and blocking settings");
+        final Combat combat = new Combat(horde);
+        require(!CombatUtil.validateAttackers(combat), "Shambling Ghast must attack in the copy");
+        horde.getController().declareAttackers(horde, combat);
+        require(CombatUtil.validateAttackers(combat) && combat.getAttackers().anyMatch(c -> c.getId() == ghast.getId()),
+                "Classic Horde honors the mandatory attack in a Monte Carlo game copy");
+    }
+
     private static void bounce() {
         final var f = ready("Diregraf Ghoul", "Walking Corpse");
         f.game.getPhaseHandler().devModeSet(PhaseType.MAIN1, f.player(0), false, 3);
@@ -136,11 +174,15 @@ public final class ClassicEngineTest {
     }
 
     private static HordeGameFixture ready(final String... entries) {
-        final var f = new HordeGameFixture(HordeMode.Setup.classic());
+        return ready(HordeMode.Setup.classic(), entries);
+    }
+
+    private static HordeGameFixture ready(final HordeMode.Setup setup, final String... entries) {
+        final var f = new HordeGameFixture(setup);
         f.horde.getZone(ZoneType.Library).setCards(List.of());
         for (final String name : entries) { f.add(name, 3, ZoneType.Library); }
-        for (int turn = 1; turn <= 3; turn++) { cleanup(f, turn); }
-        f.activeMain(4);
+        for (int turn = 1; turn <= setup.preparationRounds(); turn++) { cleanup(f, turn); }
+        f.activeMain(setup.preparationRounds() + 1);
         f.game.getAction().checkStaticAbilities();
         return f;
     }

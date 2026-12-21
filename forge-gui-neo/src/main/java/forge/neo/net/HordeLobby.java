@@ -10,6 +10,7 @@ import forge.gamemodes.match.LobbySlot;
 import forge.gamemodes.match.LobbySlotType;
 import forge.gamemodes.net.server.ServerGameLobby;
 import forge.neo.horde.HordeMode;
+import forge.neo.horde.HordeSetupCodec;
 
 /** Host-authoritative Horde configuration. The locked AI profile travels in GameLobbyData. */
 public final class HordeLobby {
@@ -47,22 +48,41 @@ public final class HordeLobby {
 
     private static HordeMode.Setup parseSetup(final String profile) {
         if (profile == null) { return null; }
-        final String[] parts = profile.substring(PROFILE.length()).split(":", -1);
-        // Keep the established Zombie v2 profile unchanged for existing clients.
-        if (parts.length != 4 && parts.length != 5) { return null; }
-        final int offset = parts.length - 4;
+        final int versionSeparator = profile.lastIndexOf(':');
+        final int nonceSeparator = profile.lastIndexOf(':', versionSeparator - 1);
+        if (nonceSeparator < PROFILE.length()) { return null; }
         try {
-            final var scenario = offset == 0 ? HordeMode.Scenario.ZOMBIE : HordeMode.Scenario.valueOf(parts[0]);
-            if (offset == 1 && scenario == HordeMode.Scenario.ZOMBIE) { return null; }
-            if (!HordeMode.rulesVersion(scenario).equals(parts[offset + 3])
-                    || !UUID.fromString(parts[offset + 2]).toString().equals(parts[offset + 2])) {
-                return null;
-            }
-            return new HordeMode.Setup(HordeMode.Health.valueOf(parts[offset]),
-                    Integer.parseInt(parts[offset + 1]), scenario);
+            final String nonce = profile.substring(nonceSeparator + 1, versionSeparator);
+            if (!UUID.fromString(nonce).toString().equals(nonce)) { return null; }
+            final String options = profile.substring(PROFILE.length(), nonceSeparator);
+            final var fullSetup = HordeSetupCodec.decode(options);
+            final var setup = fullSetup == null ? decodeLegacy(options) : fullSetup;
+            return setup != null && HordeMode.rulesVersion(setup.scenario()).equals(profile.substring(versionSeparator + 1))
+                    ? setup : null;
         } catch (final IllegalArgumentException e) {
             return null;
         }
+    }
+
+    private static HordeMode.Setup decodeLegacy(final String options) {
+        final String[] fields = options.split(":", -1);
+        if (fields.length != 2 && fields.length != 3) { return null; }
+        final int offset = fields.length - 2;
+        final var scenario = offset == 0 ? HordeMode.Scenario.ZOMBIE : HordeMode.Scenario.valueOf(fields[0]);
+        if (offset == 1 && scenario == HordeMode.Scenario.ZOMBIE) { return null; }
+        final var setup = new HordeMode.Setup(HordeMode.Health.valueOf(fields[offset]),
+                Integer.parseInt(fields[offset + 1]), scenario);
+        return legacyOptions(setup) != null ? setup : null;
+    }
+
+    /** Only settings supported by the original wire formats may be sent to older guests. */
+    private static String legacyOptions(final HordeMode.Setup setup) {
+        return switch (setup.scenario()) {
+            case ZOMBIE -> setup.equals(new HordeMode.Setup(setup.health(), setup.deckSize()))
+                    ? setup.health().name() + ":" + setup.deckSize() : null;
+            case CLASSIC -> setup.equals(HordeMode.Setup.classic()) ? "CLASSIC:DECK:75" : null;
+            case ELDRAZI -> setup.equals(HordeMode.Setup.eldrazi()) ? "ELDRAZI:DECK:60" : null;
+        };
     }
 
     public static synchronized void configure(final GameLobby lobby, final HordeMode.Setup setup) {
@@ -131,17 +151,16 @@ public final class HordeLobby {
         return out.toString();
     }
 
-    /** Refresh the nonce whenever the format or authenticated seat roster changes. */
+    /** Refresh the nonce whenever the rules, format, or authenticated seat roster change. */
     public static synchronized void sync(final GameLobby lobby) {
         final State state = STATES.get(lobby);
         if (state == null || lobby.isMatchActive() || lobby.getNumberOfSlots() != 4) { return; }
         final String roster = roster(lobby);
         if (!roster.equals(state.roster)) {
             state.roster = roster;
-            final var scenario = state.setup.scenario();
-            state.config = PROFILE + (scenario == HordeMode.Scenario.ZOMBIE ? "" : scenario.name() + ":")
-                    + state.setup.health().name() + ":" + state.setup.deckSize()
-                    + ":" + UUID.randomUUID() + ":" + HordeMode.rulesVersion(scenario);
+            final String legacy = legacyOptions(state.setup);
+            final String options = legacy == null ? HordeSetupCodec.encode(state.setup) : legacy;
+            state.config = PROFILE + options + ":" + UUID.randomUUID() + ":" + HordeMode.rulesVersion(state.setup.scenario());
             state.acknowledgements.clear();
             lobby.getSlot(3).setAiProfile(state.config);
             lobby.setData(lobby.getData());

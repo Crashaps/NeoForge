@@ -30,17 +30,20 @@ final class EldraziDecks {
     static String tokenScript(final String marker) { return TOKEN_SCRIPTS.get(marker); }
     static boolean isMarkedThreat(final String name) { return "Thought-Knot Seer".equals(name); }
 
-    static Deck mainDeck() {
+    static Deck mainDeck(final int size) {
+        final int extraGroups = (size - MAIN_SIZE) / 15;
+        final int additionalThreats = extraGroups * 5;
         final Deck deck = new Deck("Eldrazi Horde");
-        deck.getMain().add(card(SCION), 28);
-        deck.getMain().add(card(SPAWN), 8);
+        deck.getMain().add(card(SCION), 28 + extraGroups * 8);
+        deck.getMain().add(card(SPAWN), 8 + extraGroups * 2);
         deck.getMain().add(card(BREACH_MARKER), 3);
-        for (final String name : SWARM) {
+        for (int i = 0; i < SWARM.size(); i++) {
+            final String name = SWARM.get(i);
             final PaperCard creature = card(name);
             if (!creature.getRules().getType().isCreature()) { throw new IllegalStateException("Expected creature: " + name); }
-            deck.getMain().add(creature, 3);
+            deck.getMain().add(creature, 3 + additionalThreats / SWARM.size() + (i < additionalThreats % SWARM.size() ? 1 : 0));
         }
-        if (deck.getMain().countAll() != MAIN_SIZE) { throw new IllegalStateException("Invalid Eldrazi main deck size"); }
+        if (deck.getMain().countAll() != size) { throw new IllegalStateException("Invalid Eldrazi main deck size"); }
         return deck;
     }
 

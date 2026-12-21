@@ -10,6 +10,8 @@ import forge.localinstance.properties.ForgeConstants;
 import forge.localinstance.properties.ForgePreferences;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.model.FModel;
+import forge.neo.horde.HordeMode;
+import forge.neo.horde.HordeSetupCodec;
 
 /**
  * Ajustes de la interfaz Neo.
@@ -1572,9 +1574,11 @@ public final class NeoSettings {
 
     /** Local Horde setup. Existing enabled profiles default to Zombie Apocalypse. */
     public static final String HORDE_ENABLED = "horde.enabled";
-    public static final String HORDE_HEALTH = "horde.health";
+    private static final String LEGACY_HORDE_HEALTH = "horde.health";
     private static final String HORDE_SCENARIO = "horde.scenario";
-    private static final String HORDE_DECK_SIZE = "horde.deckSize.";
+    private static final String LEGACY_HORDE_DECK_SIZE = "horde.deckSize.";
+    private static final String HORDE_SETUP = "horde.setup.";
+    private static final String ZOMBIE_DECK_SIZE = HORDE_SETUP + "ZOMBIE.deckSize.";
 
     public static boolean hordeEnabled() {
         return getBool(HORDE_ENABLED, false);
@@ -1582,48 +1586,62 @@ public final class NeoSettings {
 
     /** Keep the saved preference, but never enable the scenario in another format. */
     public static boolean hordeEnabled(final forge.neo.match.NeoFormat format) {
-        return hordeEnabled() && forge.neo.horde.HordeMode.appliesTo(format);
+        return hordeEnabled() && HordeMode.appliesTo(format);
     }
 
-    public static forge.neo.horde.HordeMode.Health hordeHealth() {
-        return "LIFE".equals(get(HORDE_HEALTH, "DECK"))
-                ? forge.neo.horde.HordeMode.Health.LIFE : forge.neo.horde.HordeMode.Health.DECK;
-    }
-
-    public static forge.neo.horde.HordeMode.Setup hordeSetup() {
+    public static synchronized HordeMode.Setup hordeSetup() {
         final var mode = hordeScenario();
-        if (mode == forge.neo.horde.HordeMode.Scenario.CLASSIC) {
-            return forge.neo.horde.HordeMode.Setup.classic();
-        }
-        return mode == forge.neo.horde.HordeMode.Scenario.ELDRAZI
-                ? forge.neo.horde.HordeMode.Setup.eldrazi() : zombieHordeSetup();
+        return hordeSetup(mode == null ? HordeMode.Scenario.ZOMBIE : mode);
     }
 
-    public static forge.neo.horde.HordeMode.Scenario hordeScenario() {
+    public static synchronized HordeMode.Setup hordeSetup(final HordeMode.Scenario scenario) {
+        final HordeMode.Setup saved = HordeSetupCodec.decode(get(HORDE_SETUP + scenario.name(), null));
+        if (saved != null && saved.scenario() == scenario) { return saved; }
+        if (scenario != HordeMode.Scenario.ZOMBIE) {
+            return HordeMode.Setup.forPreset(scenario, HordeMode.Health.DECK, HordeMode.Preset.STANDARD);
+        }
+        final HordeMode.Health health = "LIFE".equals(get(LEGACY_HORDE_HEALTH, "DECK"))
+                ? HordeMode.Health.LIFE : HordeMode.Health.DECK;
+        return new HordeMode.Setup(health, zombieDeckSize(health, HordeMode.defaultDeckSize(health)));
+    }
+
+    public static synchronized HordeMode.Scenario hordeScenario() {
         if (!hordeEnabled()) { return null; }
         try {
-            return forge.neo.horde.HordeMode.Scenario.valueOf(get(HORDE_SCENARIO, "ZOMBIE"));
+            return HordeMode.Scenario.valueOf(get(HORDE_SCENARIO, "ZOMBIE"));
         } catch (final IllegalArgumentException invalid) {
-            return forge.neo.horde.HordeMode.Scenario.ZOMBIE;
+            return HordeMode.Scenario.ZOMBIE;
         }
     }
 
-    public static void setHordeScenario(final forge.neo.horde.HordeMode.Scenario scenario) {
+    public static synchronized void setHordeScenario(final HordeMode.Scenario scenario) {
         setBool(HORDE_ENABLED, scenario != null);
         if (scenario != null) { set(HORDE_SCENARIO, scenario.name()); }
     }
 
-    public static forge.neo.horde.HordeMode.Setup zombieHordeSetup() {
-        final var health = hordeHealth();
-        final int fallback = forge.neo.horde.HordeMode.defaultDeckSize(health);
-        final int saved = getInt(HORDE_DECK_SIZE + health.name(), fallback);
-        final int size = forge.neo.horde.HordeMode.DECK_SIZES.contains(saved) ? saved : fallback;
-        return new forge.neo.horde.HordeMode.Setup(health, size);
+    public static synchronized void setHordeSetup(final HordeMode.Setup setup) {
+        if (setup.scenario() == HordeMode.Scenario.ZOMBIE) {
+            final var current = hordeSetup(HordeMode.Scenario.ZOMBIE);
+            if (setup.health() != current.health()) {
+                setInt(ZOMBIE_DECK_SIZE + current.health().name(), current.deckSize());
+            }
+            setInt(ZOMBIE_DECK_SIZE + setup.health().name(), setup.deckSize());
+        }
+        set(HORDE_SETUP + setup.scenario().name(), HordeSetupCodec.encode(setup));
     }
 
-    public static void setHordeDeckSize(final int size) {
-        final var setup = new forge.neo.horde.HordeMode.Setup(hordeHealth(), size);
-        set(HORDE_DECK_SIZE + setup.health().name(), Integer.toString(setup.deckSize()));
+    public static synchronized void selectZombieHordeHealth(final HordeMode.Health health) {
+        final var current = hordeSetup(HordeMode.Scenario.ZOMBIE);
+        if (health != current.health()) {
+            setHordeSetup(current.withHealth(health).withDeckSize(zombieDeckSize(health, current.deckSize())));
+        }
+    }
+
+    private static int zombieDeckSize(final HordeMode.Health health, final int fallback) {
+        final int saved = getInt(ZOMBIE_DECK_SIZE + health.name(), 0);
+        if (HordeMode.DECK_SIZES.contains(saved)) { return saved; }
+        final int legacy = getInt(LEGACY_HORDE_DECK_SIZE + health.name(), fallback);
+        return HordeMode.DECK_SIZES.contains(legacy) ? legacy : fallback;
     }
 
     /**

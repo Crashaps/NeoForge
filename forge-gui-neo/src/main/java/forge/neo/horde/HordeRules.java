@@ -33,14 +33,21 @@ import forge.item.PaperCard;
 public final class HordeRules {
     private enum Action { WAVE_ENTRY, BALANCE_DRAFT, CLASSIC_REVEAL, CLASSIC_CAST }
 
+    record PreparationSnapshot(int turn, int teamRounds, Map<Integer, Integer> rounds) {
+        static final PreparationSnapshot EMPTY = new PreparationSnapshot(-1, 0, Map.of());
+    }
+
     private final Game game;
     private final Player horde;
+    private final HordeMode.Setup setup;
+    private final HordeMode.HordePlayer lobby;
     private final HordeMode.Health health;
     private final boolean classic;
     private final Deque<Card> classicQueue = new ArrayDeque<>();
     private final EldraziBalance balance;
     private final Deque<PaperCard> breachPile;
     private final Map<Integer, Integer> preparation = new HashMap<>();
+    private boolean preparationInitialized;
     private int lastCompletedTurn = -1;
     private int teamPreparation;
     private int waveTurn = -1;
@@ -57,9 +64,11 @@ public final class HordeRules {
     private boolean terminal;
     private boolean eldraziInitialized;
 
-    HordeRules(final Game game, final Player horde, final HordeMode.Setup setup) {
+    HordeRules(final Game game, final Player horde, final HordeMode.Setup setup, final HordeMode.HordePlayer lobby) {
         this.game = game;
         this.horde = horde;
+        this.setup = setup;
+        this.lobby = lobby;
         this.health = setup.health();
         classic = setup.scenario() == HordeMode.Scenario.CLASSIC;
         final boolean eldrazi = setup.scenario() == HordeMode.Scenario.ELDRAZI;
@@ -77,9 +86,12 @@ public final class HordeRules {
     boolean isEldrazi() { return balance != null; }
     boolean isClassic() { return classic; }
     public boolean isActive() {
-        if (classic) { return teamPreparation >= HordeMode.PREPARATION_TURNS; }
+        final int required = setup.preparationRounds();
+        if (required == 0) { return true; }
+        initializePreparation();
+        if (classic) { return teamPreparation >= required; }
         for (final Player player : game.getPlayers()) {
-            if (player != horde && preparation.getOrDefault(player.getId(), 0) < HordeMode.PREPARATION_TURNS) {
+            if (player != horde && preparation.getOrDefault(player.getId(), 0) < required) {
                 return false;
             }
         }
@@ -96,7 +108,12 @@ public final class HordeRules {
 
     @Subscribe public void receive(final GameEvent event) {
         if (terminal || game.isGameOver() || horde.hasLost()) { return; }
-        if (isEldrazi()) {
+        // Forge sets the starting phase of its AI copy before inserting command-zone cards.
+        if (event instanceof GameEventTurnPhase phase) {
+            initializePreparation();
+            if (game.isSimulationCopy() && "dev".equals(phase.phaseDesc())) { return; }
+        }
+        if (isEldrazi() && !game.isSimulationCopy()) {
             if (event instanceof GameEventTurnPhase && !eldraziInitialized) {
                 initializeEldrazi();
             }
@@ -118,24 +135,47 @@ public final class HordeRules {
         }
     }
 
+    private void initializePreparation() {
+        if (preparationInitialized || lobby == null) { return; }
+        preparationInitialized = true;
+        if (game.isSimulationCopy()) {
+            // Forge builds its copy with the same registered Horde seat.
+            final PreparationSnapshot snapshot = lobby.preparationSnapshot();
+            lastCompletedTurn = snapshot.turn();
+            teamPreparation = snapshot.teamRounds();
+            preparation.putAll(snapshot.rounds());
+        } else {
+            lobby.publishPreparation(PreparationSnapshot.EMPTY);
+        }
+    }
+
     private void countPreparation(final GameEventTurnPhase phase) {
         lastCompletedTurn = game.getPhaseHandler().getTurn();
+        final int required = setup.preparationRounds();
         if (classic) {
-            if (teamPreparation >= HordeMode.PREPARATION_TURNS) { return; }
+            if (teamPreparation >= required) { return; }
             teamPreparation++;
-            host().setSVar("ClassicPreparation", "Number$" + teamPreparation);
-            log("The survivors completed " + teamPreparation + "/3 shared preparation turns.");
+            publishPreparation();
+            log("The survivors completed " + teamPreparation + "/" + required + " shared preparation turns.");
             return;
         }
-        if (preparation.getOrDefault(phase.playerTurn().getId(), 0) < HordeMode.PREPARATION_TURNS) {
+        if (preparation.getOrDefault(phase.playerTurn().getId(), 0) < required) {
             preparation.merge(phase.playerTurn().getId(), 1, Integer::sum);
-            log("Preparation: " + phase.playerTurn().getName() + " " + preparation.get(phase.playerTurn().getId()) + "/3 turns.");
+            publishPreparation();
+            log("Preparation: " + phase.playerTurn().getName() + " " + preparation.get(phase.playerTurn().getId()) + "/" + required + " turns.");
+        }
+    }
+
+    private void publishPreparation() {
+        if (lobby != null && !game.isSimulationCopy()) {
+            lobby.publishPreparation(new PreparationSnapshot(lastCompletedTurn, teamPreparation, Map.copyOf(preparation)));
         }
     }
 
     /** Invoked only by the horde controller when it has priority. */
     SpellAbility nextAction() {
-        if (terminal || game.isGameOver() || horde.hasLost() || !game.getStack().isEmpty()
+        // Forge copies combat and library health, while waves and Balance drafts belong to the live match.
+        if (game.isSimulationCopy() || terminal || game.isGameOver() || horde.hasLost() || !game.getStack().isEmpty()
                 || game.getStack().hasSimultaneousStackEntries()) { return null; }
         if (isEldrazi()) {
             initializeEldrazi();
@@ -157,12 +197,12 @@ public final class HordeRules {
             waveTurn = game.getPhaseHandler().getTurn();
             if (isEldrazi()) {
                 remaining = waves == 0 ? 6 : 10;
-                nonTokensRemaining = 1 + breaches;
+                nonTokensRemaining = waves == 0 ? setup.openingThreats() : 1 + breaches;
                 log("Wave " + (waves + 1) + " reveals up to " + remaining
                         + " entries, stopping after " + nonTokensRemaining + " non-token(s).");
             } else {
                 final SpellAbility roll = new SpellAbility.EmptySa(host(), horde);
-                lastDieSides = HordeMode.dieSides(waves);
+                lastDieSides = setup.ramp().dieSides(waves);
                 lastRoll = RollDiceEffect.rollDiceForPlayer(roll, horde, 1, lastDieSides);
                 remaining = lastRoll;
                 log("D" + lastDieSides + " = " + lastRoll + ": play " + remaining + " total cards (spells included).");
@@ -313,6 +353,10 @@ public final class HordeRules {
                 scheduleSettlement();
                 return;
             }
+            if (isEldrazi() && waves == setup.breachWave() && breaches == 0
+                    && remaining == (waves == 1 ? 6 : 10)) {
+                prioritizeBreach();
+            }
             final Card top = horde.getCardsIn(ZoneType.Library).get(0);
             remaining--;
             entriesPlayed++;
@@ -333,6 +377,15 @@ public final class HordeRules {
         }
         @Override public boolean isAbility() { return false; }
         @Override public boolean isCounterableBy(final SpellAbility cause) { return false; }
+    }
+
+    private void prioritizeBreach() {
+        for (final Card card : horde.getCardsIn(ZoneType.Library)) {
+            if (EldraziDecks.BREACH_MARKER.equals(card.getName())) {
+                horde.getZone(ZoneType.Library).reorder(card, 0);
+                return;
+            }
+        }
     }
 
     private void playEldraziEntry(final Card entry, final SpellAbility cause) {

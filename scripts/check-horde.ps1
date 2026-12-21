@@ -10,6 +10,9 @@ param(
     [switch]$LocalMatch
 )
 $ErrorActionPreference = 'Stop'
+if ($Network -and $LocalMatch) { throw 'Choose either -Network or -LocalMatch' }
+if ($Eldrazi -and $Classic) { throw 'Choose either -Eldrazi or -Classic' }
+
 $repo = Split-Path $PSScriptRoot -Parent
 $output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $repo 'target/horde' }
 $classes = Join-Path $output 'classes'
@@ -35,15 +38,49 @@ $tests | ForEach-Object { '"' + $_.FullName.Replace('\', '/') + '"' } | Set-Cont
 $classPath = "$classes;$testClasses;$(Join-Path $Installation 'app/*')"
 & (Join-Path $Jdk 'bin/javac.exe') --release 17 -encoding UTF-8 -cp $classPath -d $testClasses "@$sourceList"
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed (exit $LASTEXITCODE)" }
-$start = [System.Diagnostics.ProcessStartInfo]::new()
-$start.FileName = Join-Path $Jdk 'bin/java.exe'
-$start.WorkingDirectory = $output
-$start.UseShellExecute = $false
-$start.CreateNoWindow = $true
-$start.RedirectStandardOutput = $true
-$start.RedirectStandardError = $true
-if ($Network -and $LocalMatch) { throw 'Choose either -Network or -LocalMatch' }
-if ($Eldrazi -and $Classic) { throw 'Choose either -Eldrazi or -Classic' }
+
+
+function Invoke-HordeCheck([string]$MainClass, [string]$LogPrefix, [int]$TimeoutMs) {
+    $start = [System.Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $Jdk 'bin/java.exe'
+    $start.WorkingDirectory = $output
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($arg in @('-Xmx3g', '--add-opens', 'java.base/java.util=ALL-UNNAMED', '-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', "-Duser.home=$profile", "-Dforge.assetsDir=$assets/", '-cp', $classPath, $MainClass)) {
+        $start.ArgumentList.Add($arg)
+    }
+    $start.Environment['APPDATA'] = Join-Path $profile 'appdata'
+    $start.Environment['LOCALAPPDATA'] = Join-Path $profile 'localappdata'
+    $start.Environment['USERPROFILE'] = $profile
+    $process = [System.Diagnostics.Process]::Start($start)
+    try {
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $timedOut = !$process.WaitForExit($TimeoutMs)
+        if ($timedOut -and !$process.HasExited) { $process.Kill($true) }
+        $stdout = $stdoutTask.GetAwaiter().GetResult()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
+        $process.WaitForExit()
+        $exitCode = $process.ExitCode
+    } finally {
+        $process.Dispose()
+    }
+    $stdoutPath = Join-Path $output "$LogPrefix.stdout.log"
+    $stderrPath = Join-Path $output "$LogPrefix.stderr.log"
+    $stdout | Set-Content -LiteralPath $stdoutPath -Encoding utf8
+    $stderr | Set-Content -LiteralPath $stderrPath -Encoding utf8
+    if ($timedOut -or $exitCode -ne 0) {
+        ($stdout -split '\r?\n' | Select-Object -Last 40) | ForEach-Object { Write-Host $_ }
+        ($stderr -split '\r?\n' | Select-Object -Last 60) | ForEach-Object { Write-Host $_ }
+        $failure = if ($timedOut) { "exceeded $($TimeoutMs / 1000) seconds" } else { "failed (exit $exitCode)" }
+        throw "$MainClass $failure. See $stdoutPath and $stderrPath"
+    }
+    ($stdout -split '\r?\n' | Where-Object { $_ -match '^PASS ' }) | ForEach-Object { Write-Host $_ }
+    Write-Host "Full output: $stdoutPath and $stderrPath"
+}
+
 $mainClass = if ($Classic -and $Network) { 'forge.neo.net.ClassicLobbyNetworkTest' }
              elseif ($Classic -and $LocalMatch) { 'forge.neo.match.ClassicLocalMatchTest' }
              elseif ($Classic) { 'forge.neo.horde.ClassicEngineTest' }
@@ -53,29 +90,13 @@ $mainClass = if ($Classic -and $Network) { 'forge.neo.net.ClassicLobbyNetworkTes
              elseif ($Network) { 'forge.neo.net.HordeLobbyNetworkTest' }
              elseif ($LocalMatch) { 'forge.neo.match.HordeLocalMatchTest' }
              else { 'forge.neo.horde.HordeEngineTest' }
-foreach ($arg in @('-Xmx3g', '--add-opens', 'java.base/java.util=ALL-UNNAMED', '-Djava.awt.headless=true', '-Dfile.encoding=UTF-8', "-Duser.home=$profile", "-Dforge.assetsDir=$assets/", '-cp', $classPath, $mainClass)) { $start.ArgumentList.Add($arg) }
-$start.Environment['APPDATA'] = Join-Path $profile 'appdata'
-$start.Environment['LOCALAPPDATA'] = Join-Path $profile 'localappdata'
-$start.Environment['USERPROFILE'] = $profile
-$process = [System.Diagnostics.Process]::Start($start)
-$stdoutTask = $process.StandardOutput.ReadToEndAsync()
-$stderrTask = $process.StandardError.ReadToEndAsync()
 $deadline = if ($Network) { 360000 } else { 240000 }
-if (!$process.WaitForExit($deadline)) {
-    $process.Kill($true)
-    throw "Horde engine checks exceeded $($deadline / 1000) seconds"
-}
-$stdout = $stdoutTask.GetAwaiter().GetResult()
-$stderr = $stderrTask.GetAwaiter().GetResult()
 $logPrefix = if ($Network) { 'network' } elseif ($LocalMatch) { 'local' } else { 'test' }
 if ($Eldrazi) { $logPrefix = "eldrazi-$logPrefix" }
 if ($Classic) { $logPrefix = "classic-$logPrefix" }
-$stdout | Set-Content -LiteralPath (Join-Path $output "$logPrefix.stdout.log") -Encoding utf8
-$stderr | Set-Content -LiteralPath (Join-Path $output "$logPrefix.stderr.log") -Encoding utf8
-if ($process.ExitCode -ne 0) {
-    ($stdout -split "`r?`n" | Select-Object -Last 40) | ForEach-Object { Write-Host $_ }
-    ($stderr -split "`r?`n" | Select-Object -Last 60) | ForEach-Object { Write-Host $_ }
-    throw "Horde checks failed (exit $($process.ExitCode)); see target/horde/$logPrefix.*.log"
+Invoke-HordeCheck $mainClass $logPrefix $deadline
+if (!$Classic -and !$Eldrazi -and !$Network -and !$LocalMatch) {
+    Invoke-HordeCheck 'forge.neo.HordeSettingsTest' 'difficulty-settings' $deadline
+    Invoke-HordeCheck 'forge.neo.ui.HordeSetupControlsTest' 'difficulty-ui' $deadline
+    Invoke-HordeCheck 'forge.neo.match.HordeDifficultyLocalMatchTest' 'difficulty-local' $deadline
 }
-($stdout -split "`r?`n" | Where-Object { $_ -match '^PASS ' }) | ForEach-Object { Write-Host $_ }
-Write-Host "Full output: $output/$logPrefix.stdout.log and $logPrefix.stderr.log"
