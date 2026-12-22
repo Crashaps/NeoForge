@@ -49,6 +49,15 @@ public final class NeoMain {
         // silencio, que es la peor forma de no funcionar.
         applySystemProperties(args);
 
+        // Keep private room protocol records out of the disk log installed below.
+        final java.io.PrintStream roomControlOutput = System.out;
+        if (args.length > 0 && "dedicatedroom".equalsIgnoreCase(args[0])) {
+            forge.neo.net.DedicatedRoom.validateProfile(args);
+        }
+        if (args.length > 0 && "dedicatedcommandercheck".equalsIgnoreCase(args[0])) {
+            forge.neo.net.DedicatedCommanderCheck.validateSandbox(args);
+        }
+
         // Y justo despues, ANTES del registro: donde van los datos del jugador.
         // Con -Dneo.dataDir se quedan dentro de la carpeta del juego, que es lo
         // que hace que se pueda dar a alguien en un zip. En cuanto alguien toca
@@ -931,6 +940,12 @@ public final class NeoMain {
                 // interfaces contesten.
                 banner("Partida privada: anfitrion e invitado");
                 forge.neo.net.LobbyCheck.run();
+                break;
+            case "dedicatedcommandercheck":
+                forge.neo.net.DedicatedCommanderCheck.run(args);
+                break;
+            case "dedicatedroom":
+                forge.neo.net.DedicatedRoom.run(args, roomControlOutput);
                 break;
             case "neteventcheck":
                 // El draft y el sellado EN RED, enteros y sin ventana. Cabe en

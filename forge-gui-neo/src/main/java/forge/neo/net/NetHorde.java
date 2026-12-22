@@ -35,6 +35,8 @@ public final class NetHorde {
 
     /** Lo que empieza una linea de chat que en realidad dice a que Horda se juega. */
     public static final String MARKER = "[neoforge-horde:";
+    /** Source reserved by the authenticated dedicated room. */
+    public static final String DEDICATED_SOURCE = "NeoForge Room";
     /** Una horda distinta en cada partida. */
     public static final String RANDOM = "random";
     private static final String OFF = "off";

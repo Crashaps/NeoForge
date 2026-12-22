@@ -186,6 +186,10 @@ public final class NeoLobby {
         public void close() {
             client.close();
         }
+
+        void disconnectTransportForTest() {
+            client.disconnectTransportForTest();
+        }
     }
 
     /**
@@ -206,6 +210,23 @@ public final class NeoLobby {
                              final java.util.function.Consumer<ChatMessage> onChat,
                              final Runnable onClose) {
         final FGameClient client = new FGameClient(username, gui, host, port);
+        final Guest guest = join(client, onLobby, onChat, onClose);
+        System.out.printf(Locale.ROOT, "[lobby] conectado a %s:%d como %s%n", host, port, username);
+        return guest;
+    }
+
+    static Guest joinCloud(final String host, final int port, final String username,
+                           final IGuiGame gui,
+                           final java.util.function.Consumer<ClientGameLobby> onLobby,
+                           final java.util.function.Consumer<ChatMessage> onChat,
+                           final Runnable onClose, final java.util.function.Supplier<String> tickets) {
+        return join(FGameClient.cloud(username, gui, host, port, null, tickets), onLobby, onChat, onClose);
+    }
+
+    private static Guest join(final FGameClient client,
+                              final java.util.function.Consumer<ClientGameLobby> onLobby,
+                              final java.util.function.Consumer<ChatMessage> onChat,
+                              final Runnable onClose) {
         final ClientGameLobby lobby = new ClientGameLobby();
 
         client.addLobbyListener(new ILobbyListener() {
@@ -242,8 +263,12 @@ public final class NeoLobby {
             }
         });
 
-        client.connect();
-        System.out.printf(Locale.ROOT, "[lobby] conectado a %s:%d como %s%n", host, port, username);
+        try {
+            client.connect();
+        } catch (final RuntimeException e) {
+            client.close();
+            throw e;
+        }
         return new Guest(client, lobby);
     }
 
@@ -600,11 +625,17 @@ public final class NeoLobby {
      */
     public static boolean readHordeMessage(final GameLobby lobby, final ChatMessage message,
                                            final boolean host) {
+        return readHordeMessage(lobby, message, host, false);
+    }
+
+    public static boolean readHordeMessage(final GameLobby lobby, final ChatMessage message,
+                                           final boolean host, final boolean dedicated) {
         if (message == null || !NetHorde.isMessage(message.getMessage())) {
             return false;
         }
         final String source = message.getSource();
-        if (!host && lobby != null && source != null && fromHost(lobby, source)) {
+        if (!host && lobby != null && source != null
+                && (dedicated ? NetHorde.DEDICATED_SOURCE.equals(source) : fromHost(lobby, source))) {
             final NetHorde h = NetHorde.parse(message.getMessage());
             if (h == null) {
                 HORDE.remove(lobby);

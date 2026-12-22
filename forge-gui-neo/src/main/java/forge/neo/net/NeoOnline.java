@@ -69,6 +69,7 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
     private final View view;
     private volatile FGameClient client;
     private volatile IRemote remote;
+    private volatile boolean dedicated;
 
     public NeoOnline(final View view) {
         this.view = view;
@@ -94,6 +95,7 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
      * @return el mensaje que Forge quiere que se enseñe (puerto, o el fallo)
      */
     public ChatMessage host(final boolean useUpnp) {
+        dedicated = false;
         FModel.getNetPreferences().setPref(ForgeNetPreferences.FNetPref.UPnP,
                 useUpnp ? "ALWAYS" : "NEVER");
         ensureName();
@@ -108,8 +110,15 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
      *            puerto por defecto si falta
      */
     public ChatMessage join(final String url) {
+        dedicated = false;
         ensureName();
         return NetConnectUtil.join(url, this, this);
+    }
+
+    public ChatMessage joinCloud(final String endpoint, final java.util.function.Supplier<String> tickets) {
+        dedicated = true;
+        ensureName();
+        return NetConnectUtil.joinCloud(endpoint, this, this, tickets);
     }
 
     /**
@@ -249,7 +258,7 @@ public final class NeoOnline implements IOnlineLobby, IOnlineChatInterface {
             onBuild(message.getSource(), build);
             return;
         }
-        if (NeoLobby.readHordeMessage(lobby, message, isHost())) {
+        if (NeoLobby.readHordeMessage(lobby, message, isHost(), dedicated)) {
             // Tampoco: es a que Horda se juega. La sala lo pinta y lo anuncia
             // en el idioma de cada uno.
             if (!isHost()) {

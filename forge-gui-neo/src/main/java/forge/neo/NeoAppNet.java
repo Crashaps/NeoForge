@@ -66,6 +66,28 @@ final class NeoAppNet {
             }
 
             @Override
+            public void joinCloud(final String address, final String ticket) {
+                if (ticket != null) {
+                    final var oneUse = new java.util.concurrent.atomic.AtomicReference<>(ticket);
+                    startLobby(false, address, false, () -> oneUse.getAndSet(null));
+                    return;
+                }
+                final java.util.function.Supplier<String> tickets;
+                try {
+                    tickets = forge.neo.net.CloudAdmissionClient.tickets(address);
+                } catch (final IllegalArgumentException | IllegalStateException e) {
+                    final var alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR);
+                    alert.initOwner(app.scene.getWindow());
+                    alert.setTitle(NeoText.get("lobby.cloudJoin"));
+                    alert.setHeaderText(null);
+                    alert.setContentText(e.getMessage());
+                    alert.show();
+                    return;
+                }
+                startLobby(false, address, false, tickets);
+            }
+
+            @Override
             public void back() {
                 app.showMainMenu();
             }
@@ -94,6 +116,11 @@ final class NeoAppNet {
      * partida anterior, ya terminada.
      */
     void startLobby(final boolean asHost, final String address, final boolean upnp) {
+        startLobby(asHost, address, upnp, null);
+    }
+
+    private void startLobby(final boolean asHost, final String address, final boolean upnp,
+                            final java.util.function.Supplier<String> cloudTickets) {
         final forge.neo.ui.LobbyScreen screen =
                 new forge.neo.ui.LobbyScreen(asHost, app.cardWidth, new forge.neo.ui.LobbyScreen.Actions() {
                     @Override
@@ -135,7 +162,7 @@ final class NeoAppNet {
         online = new forge.neo.net.NeoOnline(screen);
         inMatch = false;
         if (!asHost) {
-            lastAddress = address;
+            lastAddress = cloudTickets == null ? address : null;
         }
         screen.setOnline(online);
         screen.setNetListener(new forge.neo.ui.LobbyScreen.NetListener() {
@@ -158,7 +185,8 @@ final class NeoAppNet {
         final forge.neo.net.NeoOnline o = online;
         final Thread t = new Thread(() -> {
             try {
-                final forge.gamemodes.net.ChatMessage msg = asHost ? o.host(upnp) : o.join(address);
+                final forge.gamemodes.net.ChatMessage msg = asHost ? o.host(upnp)
+                        : cloudTickets == null ? o.join(address) : o.joinCloud(address, cloudTickets);
                 if (msg != null) {
                     reportConnect(screen, msg.getMessage(), asHost ? null : address);
                 }

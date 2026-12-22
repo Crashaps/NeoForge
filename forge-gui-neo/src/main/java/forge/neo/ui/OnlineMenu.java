@@ -38,6 +38,8 @@ public class OnlineMenu extends BorderPane {
         /** @param address {@code ip} o {@code ip:puerto} */
         void join(String address);
 
+        void joinCloud(String address, String ticket);
+
         void back();
     }
 
@@ -204,7 +206,39 @@ public class OnlineMenu extends BorderPane {
         final javafx.scene.layout.StackPane input = new javafx.scene.layout.StackPane(field, secret);
         input.setAlignment(Pos.CENTER_LEFT);
 
-        final VBox box = new VBox(10, name, desc, input, go);
+        final Button cloud = new Button(NeoText.get("lobby.cloudJoin"));
+        cloud.getStyleClass().add("btn-secondary");
+        cloud.disableProperty().bind(go.disableProperty());
+        cloud.setOnAction(e -> {
+            final String address = field.getText().trim();
+            if (address.isEmpty()) {
+                return;
+            }
+            if (forge.neo.net.CloudAdmissionClient.isConfigured()) {
+                actions.joinCloud(address, null);
+                return;
+            }
+            final javafx.scene.control.Dialog<String> dialog = new javafx.scene.control.Dialog<>();
+            dialog.initOwner(getScene().getWindow());
+            dialog.setTitle(NeoText.get("lobby.cloudJoin"));
+            dialog.setHeaderText(NeoText.get("lobby.cloudTicket"));
+            final javafx.scene.control.PasswordField ticket = new javafx.scene.control.PasswordField();
+            ticket.setPromptText(NeoText.get("lobby.cloudTicketHint"));
+            ticket.setAccessibleText(NeoText.get("lobby.cloudTicketHint"));
+            dialog.getDialogPane().setContent(ticket);
+            dialog.getDialogPane().getButtonTypes().addAll(
+                    javafx.scene.control.ButtonType.OK, javafx.scene.control.ButtonType.CANCEL);
+            dialog.getDialogPane().lookupButton(javafx.scene.control.ButtonType.OK).disableProperty()
+                    .bind(ticket.textProperty().isEmpty());
+            dialog.setResultConverter(button -> button == javafx.scene.control.ButtonType.OK
+                    ? ticket.getText().trim() : null);
+            final var result = dialog.showAndWait();
+            ticket.clear();
+            dialog.setResult(null);
+            result.ifPresent(value -> actions.joinCloud(address, value));
+        });
+
+        final VBox box = new VBox(10, name, desc, input, go, cloud);
         box.getStyleClass().add("mode-tile");
         box.setAlignment(Pos.TOP_LEFT);
         box.setPadding(new Insets(20, 22, 18, 22));

@@ -248,6 +248,78 @@ Main menu → **Private game** → **Join a game**, type the address your friend
 If a connection drops, rejoining within 5 minutes picks the game up where it was. After that,
 the AI plays for the missing player.
 
+### Running the dedicated Commander check
+
+Use PowerShell 7, a JDK, an extracted Windows release matching this checkout, and
+the patched Forge checkout based on this release's pinned Forge revision.
+
+```powershell
+./scripts/check-dedicated-commander.ps1 -Jdk C:\jdk-21 -Installation C:\NeoForge -ForgeSource ..\forge-cloud-engine -Port 36798
+```
+
+The check starts a headless server and separate guest JVMs. It uses the pinned Forge source
+to compile a loopback-only listener, with independent test profiles and logs under
+`target/dedicated-commander/`. The server starts the match when both guests submit Commander
+decks and ready up. The guests must play turns and observe the game end. Use `-Players 4`
+to run the same check with four remote seats.
+
+Add `-StockClients` to launch the guests from the release bundle's app JARs only. This
+compatibility check ends after every stock guest has claimed a remote seat, sent a legal
+deck, readied up, and received its game view.
+
+### Running the authenticated room check
+
+```powershell
+./scripts/check-cloud-commander.ps1 -Jdk C:\jdk-21 -Installation C:\NeoForge -ForgeSource ..\forge-cloud-engine
+```
+
+This check starts the dedicated room process over loopback with a temporary trusted test
+certificate. Two separate guests claim the seats and start a Commander game. One drops
+its connection during play, obtains a fresh ticket, and resumes the same seat and game.
+The check also requires both guests to observe game end and the room process to exit.
+Use `-Players 4` for Commander or `-Format TWO_HEADED_GIANT -Players 4` for the
+team check. The two-player `SEALED` and `DRAFT` checks exercise private pools,
+deck validation, play, and reconnect. Add `-CheckReservation -CheckChat` to the
+two-seat Commander check to verify pre-issued unrelated tickets cannot consume
+a seat hold, and that mute and unmute affect live chat delivery.
+
+The runner exposes JSON commands over private process pipes. It writes machine responses
+with a `ROOM ` prefix and accepts `status`, `grant`, `start`, and `close`. The web
+worker must keep that pipe private and exclude grant responses from logs. Use a trusted
+TLS certificate with the advertised hostname for service connections.
+
+For a Linux worker, build with the matching Linux release as `-Installation`
+and pass `-PortableBundle` to `scripts/build-dedicated-room.ps1`. The build lists
+relative runtime paths and source and stock release hashes in `room-build.json`.
+
+### Desktop Cloud Join
+
+Configure the desktop for a public native-app registration with Authorization Code, PKCE
+S256, a dynamic-port loopback redirect at `http://127.0.0.1:<port>/neo-cloud/callback`,
+and refresh tokens. The issuer and API audience must match the rooms API's
+`ROOMS_JWT_ISSUER` and `ROOMS_JWT_AUDIENCE`.
+
+```text
+-Dneo.cloud.api=https://rooms.example.net
+-Dneo.cloud.oidc.issuer=https://identity.example.net/realms/rooms
+-Dneo.cloud.oidc.clientId=neoforge-desktop
+-Dneo.cloud.oidc.audience=https://rooms.example.net
+```
+
+If the provider uses OAuth resource indicators, set `-Dneo.cloud.oidc.audienceParameter=resource`.
+Use `none` if the provider supplies the API audience from its client registration or
+account configuration. The authorization and token endpoints discovered from the issuer
+must be on its origin. Paste the game's `hostname:port` and choose **Join cloud room**.
+Sign-in opens the system browser, and the desktop obtains a fresh room ticket on every
+connection. Access and refresh tokens stay in memory. If a provider declines a refresh,
+join again to sign in. An operator can also supply an existing access token through
+`NEO_CLOUD_ACCESS_TOKEN` with no issuer configured. Without an API configured, the desktop
+accepts a manually issued single-use ticket.
+
+For local API testing, explicitly pass `-Dneo.cloud.allowLoopbackHttp=true` and set the
+API origin to an HTTP address with the literal host `127.0.0.1` or `[::1]`. Game
+connections still require TLS hostname verification.
+
 ---
 
 ## Troubleshooting
